@@ -24,6 +24,7 @@ from app.db import (
     get_current_user,
     get_run_record,
     get_user_prefs,
+    is_configured,
     list_runs_record,
     save_brief_record,
     update_run_record,
@@ -364,8 +365,21 @@ async def _execute_graph_background(
 
 
 @app.get("/health")
-def health() -> dict[str, str]:
-    return {"status": "ok", "checkpointer": settings.CHECKPOINTER}
+def health() -> dict[str, Any]:
+    return {
+        "status": "ok",
+        "environment": settings.ENVIRONMENT,
+        "checkpointer": settings.CHECKPOINTER,
+        "integrations": {
+            "supabase": is_configured(settings.SUPABASE_URL) and is_configured(settings.SUPABASE_ANON_KEY),
+            "supabase_service_role": is_configured(settings.SUPABASE_SERVICE_ROLE_KEY),
+            "supabase_jwt_secret": is_configured(settings.SUPABASE_JWT_SECRET),
+            "llm_primary": is_configured(settings.GOOGLE_API_KEY),
+            "llm_fallback": is_configured(settings.OPENAI_API_KEY),
+            "adzuna": is_configured(settings.ADZUNA_APP_ID) and is_configured(settings.ADZUNA_APP_KEY),
+            "postgres_url": is_configured(settings.DATABASE_URL),
+        },
+    }
 
 
 @app.post("/runs")

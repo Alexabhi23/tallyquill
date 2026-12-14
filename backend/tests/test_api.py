@@ -38,7 +38,32 @@ def test_protected_routes_require_jwt() -> None:
     assert resp.status_code == 401
     health = client.get("/health")
     assert health.status_code == 200
-    assert health.json()["status"] == "ok"
+    payload = health.json()
+    assert payload["status"] == "ok"
+    assert isinstance(payload["environment"], str)
+    assert isinstance(payload["checkpointer"], str)
+    integrations = payload["integrations"]
+    assert set(integrations.keys()) == {
+        "supabase",
+        "supabase_service_role",
+        "supabase_jwt_secret",
+        "llm_primary",
+        "llm_fallback",
+        "adzuna",
+        "postgres_url",
+    }
+    assert all(isinstance(flag, bool) for flag in integrations.values())
+    for secret in (
+        main.settings.SUPABASE_ANON_KEY,
+        main.settings.SUPABASE_SERVICE_ROLE_KEY,
+        main.settings.SUPABASE_JWT_SECRET,
+        main.settings.GOOGLE_API_KEY,
+        main.settings.OPENAI_API_KEY,
+        main.settings.ADZUNA_APP_KEY,
+        main.settings.DATABASE_URL,
+    ):
+        if secret and len(secret.strip()) > 6:
+            assert secret not in health.text
 
 
 def test_sse_run_interrupt_resume_and_exports(monkeypatch: pytest.MonkeyPatch) -> None:

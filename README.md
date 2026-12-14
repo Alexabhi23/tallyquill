@@ -22,17 +22,37 @@ Human-in-the-loop LangGraph agent that turns a hiring request into an evidence-b
 ## Setup
 
 ### 1. Supabase
-1. Create a Supabase project and run `supabase/schema.sql` in the SQL Editor.
-2. Enable Email (magic link) and/or Google OAuth in Supabase Auth, adding `http://localhost:3000/auth/callback` (and your Vercel URL) to Redirect URLs.
+1. Create a Supabase project and run `supabase/schema.sql` in the SQL Editor to provision `runs`, `briefs`, `user_prefs`, and `postings_cache` with RLS policies.
+2. In Supabase Auth, enable **Email + Password**, **Magic Link**, and/or **Google OAuth**, and add `http://localhost:3000/auth/callback` (plus your Vercel production callback URL) to **Redirect URLs**.
 
 ### 2. Environment Variables
-Copy `.env.example` to `.env` in the repo root (for backend) and `frontend/.env.local` (for frontend):
+Copy `.env.example` to `.env` in the repo root (for the backend) and `frontend/.env.local.example` to `frontend/.env.local` (for Next.js):
 
 ```bash
 cp .env.example .env
+cp frontend/.env.local.example frontend/.env.local
 ```
 
-Fill in `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SECRET`, `GOOGLE_API_KEY`, `OPENAI_API_KEY`, `ADZUNA_APP_ID`, `ADZUNA_APP_KEY`, and `NEXT_PUBLIC_*`.
+| Variable | Scope | Locally | Production (Render / Vercel) | Notes |
+| --- | --- | --- | --- | --- |
+| `ENVIRONMENT` | Backend | Optional (`development`) | Required (`production`) | Runtime environment label |
+| `CHECKPOINTER` | Backend | Optional (`memory`) | Required (`postgres` on Render) | LangGraph state backend |
+| `DATABASE_URL` | Backend | Optional | Required on Render | Needed when `CHECKPOINTER=postgres` (Supabase Postgres, port 5432 or 6543) |
+| `SUPABASE_URL` | Backend | Required | Required (Render) | Supabase project URL |
+| `SUPABASE_ANON_KEY` | Backend | Required | Required (Render) | Supports `sb_publishable_...` or legacy anon key |
+| `SUPABASE_SERVICE_ROLE_KEY` | Backend | Optional (recommended) | Required (Render) | Used for mid-run DB writes after JWT expiry |
+| `SUPABASE_JWT_SECRET` | Backend | Optional | Optional | Optional when `SUPABASE_URL` + `SUPABASE_ANON_KEY` are set; `/auth/v1/user` fallback handles `ES256`/`RS256` tokens |
+| `GOOGLE_API_KEY` | Backend | Required | Required (Render) | Primary Gemini API key |
+| `GEMINI_MODEL` | Backend | Optional (`gemini-3.5-flash-lite`) | Optional | Primary Gemini model name |
+| `OPENAI_API_KEY` | Backend | Optional | Optional (recommended on Render) | Fallback LLM provider when Gemini fails |
+| `OPENAI_FALLBACK_MODEL` | Backend | Optional (`gpt-4o-mini`) | Optional | Fallback OpenAI model name |
+| `ADZUNA_APP_ID` | Backend | Required | Required (Render) | Adzuna API application ID |
+| `ADZUNA_APP_KEY` | Backend | Required | Required (Render) | Adzuna API application key |
+| `SQLITE_CACHE_PATH` | Backend | Optional (`./tallyquill_cache.sqlite`) | Optional | Local SQLite fallback cache path |
+| `CORS_ORIGINS` | Backend | Optional (`http://localhost:3000`) | Required (Render) | Comma-separated allowed frontend origins |
+| `NEXT_PUBLIC_SUPABASE_URL` | Frontend | Required (`frontend/.env.local`) | Required (Vercel) | Public Supabase project URL |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Frontend | Required (`frontend/.env.local`) | Required (Vercel) | Supports `sb_publishable_...` or legacy anon key |
+| `NEXT_PUBLIC_API_URL` | Frontend | Required (`frontend/.env.local`) | Required (Vercel) | Backend FastAPI URL (`http://localhost:8000` locally; Render URL in prod) |
 
 ### 3. Run Locally
 
@@ -45,7 +65,14 @@ pip install -r requirements.txt
 uvicorn app.main:app --reload --port 8000
 ```
 
+Verify backend readiness via `/health`:
+```bash
+curl http://localhost:8000/health
+# {"status":"ok","checkpointer":"memory"}
+```
+
 **Frontend (Next.js 14):**
+Ensure `frontend/.env.local` is populated with the three `NEXT_PUBLIC_*` variables, then run:
 ```bash
 cd frontend
 npm install
