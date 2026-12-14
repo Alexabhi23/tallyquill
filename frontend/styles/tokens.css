@@ -1,0 +1,130 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --paper: #FFF8E7;
+  --card: #FFFFFF;
+  --ink: #111111;
+  --ink-soft: #4A4A4A;
+  --yellow: #FFD93D;
+  --blue: #4D96FF;
+  --red: #FF6B6B;
+  --green: #6BCB77;
+  --orange: #FFA94D;
+  --tape: #F2E2A8;
+  --kraft: #D9B98A;
+
+  --shadow-sm: 3px 3px 0 var(--ink);
+  --shadow-md: 6px 6px 0 var(--ink);
+  --shadow-lg: 10px 10px 0 var(--ink);
+}
+
+[data-theme="dark"] {
+  --paper: #15130F;
+  --card: #201D17;
+  --ink: #F5EFD8;
+  --ink-soft: #B9B29A;
+  --yellow: #FFD93D;
+  --blue: #6FAAFF;
+  --red: #FF8585;
+  --green: #7ED98A;
+  --orange: #FFB866;
+  --tape: #5A4E2A;
+  --kraft: #6B5A3E;
+
+  --shadow-sm: 3px 3px 0 var(--ink);
+  --shadow-md: 6px 6px 0 var(--ink);
+  --shadow-lg: 10px 10px 0 var(--ink);
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-space-grotesk), system-ui, sans-serif;
+    font-size: 16px;
+    line-height: 24px;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  *:focus-visible {
+    outline: 3px solid var(--blue);
+    outline-offset: 3px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.on-accent {
+  color: #111111;
+}
+
+/* Torn paper bottom edge for Run-Notes Strip */
+.torn-bottom {
+  clip-path: polygon(
+    0% 0%,
+    100% 0%,
+    100% calc(100% - 10px),
+    97% 100%,
+    94% calc(100% - 8px),
+    91% 100%,
+    88% calc(100% - 9px),
+    85% 100%,
+    82% calc(100% - 7px),
+    79% 100%,
+    76% calc(100% - 10px),
+    73% 100%,
+    70% calc(100% - 8px),
+    67% 100%,
+    64% calc(100% - 9px),
+    61% 100%,
+    58% calc(100% - 7px),
+    55% 100%,
+    52% calc(100% - 10px),
+    49% 100%,
+    46% calc(100% - 8px),
+    43% 100%,
+    40% calc(100% - 9px),
+    37% 100%,
+    34% calc(100% - 7px),
+    31% 100%,
+    28% calc(100% - 10px),
+    25% 100%,
+    22% calc(100% - 8px),
+    19% 100%,
+    16% calc(100% - 9px),
+    13% 100%,
+    10% calc(100% - 7px),
+    7% 100%,
+    4% calc(100% - 9px),
+    1% 100%,
+    0% calc(100% - 7px)
+  );
+}
+
+/* Stepped stripe pattern for Skeleton (NO gradients, NO shimmer) */
+@keyframes paper-stripe-step {
+  0% {
+    background-position: 0 0;
+  }
+  100% {
+    background-position: 32px 0;
+  }
+}
+
+.paper-skeleton-stripes {
+  background-color: var(--paper);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='M-4,4 l8,-8 M0,16 l16,-16 M12,20 l8,-8' stroke='%234A4A4A' stroke-width='2' stroke-opacity='0.28'/%3E%3C/svg%3E");
+  background-size: 16px 16px;
+  animation: paper-stripe-step 1s steps(4, end) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .paper-skeleton-stripes {
+    animation: none;
+  }
+}
