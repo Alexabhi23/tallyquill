@@ -1,0 +1,784 @@
+{
+  "run_id": "sample-ambiguous-engineer-texas",
+  "request": {
+    "role": "Backend Software Engineer",
+    "location": "Austin, TX",
+    "seniority": "mid",
+    "remote": "any",
+    "currency": "USD",
+    "clarifications": [
+      {
+        "question": "What specific type of engineering role are you hiring for?",
+        "answer": "Backend Software Engineer"
+      },
+      {
+        "question": "Which city or metro area in Texas are you targeting?",
+        "answer": "Austin, TX"
+      }
+    ]
+  },
+  "plan": {
+    "titles": [
+      "Backend Software Engineer",
+      "Mid Backend Developer",
+      "Software Engineer Backend"
+    ],
+    "location": "Austin, TX",
+    "country": "us",
+    "date_range_days": 30,
+    "target_n": 50,
+    "approved": true
+  },
+  "stats": {
+    "salary": {
+      "currency": "USD",
+      "min": 115000.0,
+      "q25": 141250.0,
+      "median": 173350.0,
+      "q75": 183800.0,
+      "max": 312000.0,
+      "disclosed_count": 7,
+      "total_count": 25,
+      "disclosure_pct": 28.0,
+      "predicted_excluded_count": 18,
+      "fx_rates": {
+        "USD": 1.0
+      }
+    },
+    "skills": [
+      {
+        "skill": "Backend",
+        "count": 6,
+        "share_pct": 24.0,
+        "posting_ids": [
+          "5997015107",
+          "5978026926",
+          "5999247465",
+          "5999906028",
+          "5988273449",
+          "5994795629"
+        ]
+      },
+      {
+        "skill": "Software Engineering",
+        "count": 5,
+        "share_pct": 20.0,
+        "posting_ids": [
+          "5971847751",
+          "5980497397",
+          "5980421498",
+          "5980479700",
+          "5999249425"
+        ]
+      },
+      {
+        "skill": "Java",
+        "count": 4,
+        "share_pct": 16.0,
+        "posting_ids": [
+          "5999247465",
+          "5989970169",
+          "5977679654",
+          "5984912898"
+        ]
+      },
+      {
+        "skill": "AI",
+        "count": 3,
+        "share_pct": 12.0,
+        "posting_ids": [
+          "5999247465",
+          "5969148398",
+          "5980479700"
+        ]
+      },
+      {
+        "skill": "Distributed Systems",
+        "count": 3,
+        "share_pct": 12.0,
+        "posting_ids": [
+          "5970238195",
+          "5975257758",
+          "5994795629"
+        ]
+      },
+      {
+        "skill": "Platform Engineering",
+        "count": 3,
+        "share_pct": 12.0,
+        "posting_ids": [
+          "5967006976",
+          "5991332221",
+          "5975258516"
+        ]
+      },
+      {
+        "skill": "Security",
+        "count": 3,
+        "share_pct": 12.0,
+        "posting_ids": [
+          "5980497397",
+          "5980421498",
+          "5980479700"
+        ]
+      },
+      {
+        "skill": "Cloud",
+        "count": 2,
+        "share_pct": 8.0,
+        "posting_ids": [
+          "5967006976",
+          "5975258516"
+        ]
+      },
+      {
+        "skill": "Data Integration",
+        "count": 2,
+        "share_pct": 8.0,
+        "posting_ids": [
+          "5977679654",
+          "5984912898"
+        ]
+      },
+      {
+        "skill": "Enterprise Messaging",
+        "count": 2,
+        "share_pct": 8.0,
+        "posting_ids": [
+          "5977679654",
+          "5984912898"
+        ]
+      },
+      {
+        "skill": "Generative AI",
+        "count": 2,
+        "share_pct": 8.0,
+        "posting_ids": [
+          "5967006976",
+          "5975258516"
+        ]
+      },
+      {
+        "skill": "Python",
+        "count": 2,
+        "share_pct": 8.0,
+        "posting_ids": [
+          "5969148398",
+          "5994795629"
+        ]
+      },
+      {
+        "skill": "Sustaining Engineering",
+        "count": 2,
+        "share_pct": 8.0,
+        "posting_ids": [
+          "5980497397",
+          "5980421498"
+        ]
+      },
+      {
+        "skill": ".NET",
+        "count": 1,
+        "share_pct": 4.0,
+        "posting_ids": [
+          "6000450672"
+        ]
+      },
+      {
+        "skill": "AI Engineering",
+        "count": 1,
+        "share_pct": 4.0,
+        "posting_ids": [
+          "5975258516"
+        ]
+      }
+    ],
+    "total_count": 25,
+    "unique_employers": 18,
+    "top3_employer_share": 0.32,
+    "top_employers": [
+      {
+        "company": "Trend Micro",
+        "count": 3
+      },
+      {
+        "company": "Oracle",
+        "count": 3
+      },
+      {
+        "company": "Coinbase",
+        "count": 2
+      },
+      {
+        "company": "Visa",
+        "count": 2
+      },
+      {
+        "company": "Fathom Management LLC",
+        "count": 2
+      }
+    ],
+    "fresh_14d_pct": 52.0,
+    "parsed_dates": 25,
+    "remote_counts": {
+      "remote": 4,
+      "hybrid": 3,
+      "onsite": 18
+    },
+    "seniority_counts": {
+      "junior": 1,
+      "mid": 4,
+      "senior": 12,
+      "lead": 8
+    },
+    "served_from_cache": false,
+    "outlook": {
+      "label": "Competitive",
+      "score": 0.645,
+      "boxes": 3,
+      "factors": {
+        "volume": 0.625,
+        "employer_concentration": 0.68,
+        "pay_disclosure": 0.467,
+        "freshness": 0.52,
+        "pay_spread": 1.0
+      }
+    }
+  },
+  "brief": {
+    "summary": "The talent market for Backend Software Engineers in Austin, TX is competitive, characterized by active hiring volumes across 18 unique employers and a median disclosed salary of $173,350. Key technical demands include robust experience in Backend fundamentals, Java, and Distributed Systems.",
+    "insights": [
+      {
+        "text": "Backend development expertise is the most commonly requested core skill across active postings in Austin.",
+        "confidence": "Low",
+        "n": 6,
+        "posting_ids": [
+          "5997015107",
+          "5978026926",
+          "5999247465",
+          "5999906028",
+          "5988273449",
+          "5994795629"
+        ]
+      },
+      {
+        "text": "Java remains a prominent programming language requirement for backend roles in the local market.",
+        "confidence": "Low",
+        "n": 4,
+        "posting_ids": [
+          "5999247465",
+          "5989970169",
+          "5977679654",
+          "5984912898"
+        ]
+      }
+    ],
+    "recommendations": {
+      "recommended_titles": [
+        "Backend Software Engineer",
+        "Senior Software Engineer",
+        "Staff Software Engineer"
+      ],
+      "target_band": "$141,250 - $183,800",
+      "top_skills": [
+        "Backend",
+        "Software Engineering",
+        "Java",
+        "AI",
+        "Distributed Systems"
+      ],
+      "jd_opener": "We are seeking a talented Backend Software Engineer to join our engineering team in Austin, TX, and help scale our core distributed systems and backend infrastructure."
+    },
+    "outlook": {
+      "label": "Competitive",
+      "score": 0.645,
+      "boxes": 3,
+      "reason": "The market shows active hiring volume and competitive pay ranges distributed across multiple local employers.",
+      "factors": {
+        "volume": 0.625,
+        "employer_concentration": 0.68,
+        "pay_disclosure": 0.467,
+        "freshness": 0.52,
+        "pay_spread": 1.0
+      }
+    },
+    "salary": {
+      "currency": "USD",
+      "min": 115000.0,
+      "q25": 141250.0,
+      "median": 173350.0,
+      "q75": 183800.0,
+      "max": 312000.0,
+      "disclosed_count": 7,
+      "total_count": 25,
+      "disclosure_pct": 28.0,
+      "predicted_excluded_count": 18,
+      "fx_rates": {
+        "USD": 1.0
+      }
+    },
+    "skills": [
+      {
+        "skill": "Backend",
+        "count": 6,
+        "share_pct": 24.0,
+        "posting_ids": [
+          "5997015107",
+          "5978026926",
+          "5999247465",
+          "5999906028",
+          "5988273449",
+          "5994795629"
+        ]
+      },
+      {
+        "skill": "Software Engineering",
+        "count": 5,
+        "share_pct": 20.0,
+        "posting_ids": [
+          "5971847751",
+          "5980497397",
+          "5980421498",
+          "5980479700",
+          "5999249425"
+        ]
+      },
+      {
+        "skill": "Java",
+        "count": 4,
+        "share_pct": 16.0,
+        "posting_ids": [
+          "5999247465",
+          "5989970169",
+          "5977679654",
+          "5984912898"
+        ]
+      },
+      {
+        "skill": "AI",
+        "count": 3,
+        "share_pct": 12.0,
+        "posting_ids": [
+          "5999247465",
+          "5969148398",
+          "5980479700"
+        ]
+      },
+      {
+        "skill": "Distributed Systems",
+        "count": 3,
+        "share_pct": 12.0,
+        "posting_ids": [
+          "5970238195",
+          "5975257758",
+          "5994795629"
+        ]
+      },
+      {
+        "skill": "Platform Engineering",
+        "count": 3,
+        "share_pct": 12.0,
+        "posting_ids": [
+          "5967006976",
+          "5991332221",
+          "5975258516"
+        ]
+      },
+      {
+        "skill": "Security",
+        "count": 3,
+        "share_pct": 12.0,
+        "posting_ids": [
+          "5980497397",
+          "5980421498",
+          "5980479700"
+        ]
+      },
+      {
+        "skill": "Cloud",
+        "count": 2,
+        "share_pct": 8.0,
+        "posting_ids": [
+          "5967006976",
+          "5975258516"
+        ]
+      },
+      {
+        "skill": "Data Integration",
+        "count": 2,
+        "share_pct": 8.0,
+        "posting_ids": [
+          "5977679654",
+          "5984912898"
+        ]
+      },
+      {
+        "skill": "Enterprise Messaging",
+        "count": 2,
+        "share_pct": 8.0,
+        "posting_ids": [
+          "5977679654",
+          "5984912898"
+        ]
+      },
+      {
+        "skill": "Generative AI",
+        "count": 2,
+        "share_pct": 8.0,
+        "posting_ids": [
+          "5967006976",
+          "5975258516"
+        ]
+      },
+      {
+        "skill": "Python",
+        "count": 2,
+        "share_pct": 8.0,
+        "posting_ids": [
+          "5969148398",
+          "5994795629"
+        ]
+      },
+      {
+        "skill": "Sustaining Engineering",
+        "count": 2,
+        "share_pct": 8.0,
+        "posting_ids": [
+          "5980497397",
+          "5980421498"
+        ]
+      },
+      {
+        "skill": ".NET",
+        "count": 1,
+        "share_pct": 4.0,
+        "posting_ids": [
+          "6000450672"
+        ]
+      },
+      {
+        "skill": "AI Engineering",
+        "count": 1,
+        "share_pct": 4.0,
+        "posting_ids": [
+          "5975258516"
+        ]
+      }
+    ],
+    "evidence": [
+      {
+        "id": "5997015107",
+        "title": "Backend Software Engineer",
+        "company": "Self Financial",
+        "location": "Austin, Travis County",
+        "created": "2026-12-10T01:17:09Z",
+        "salary_min": 155000,
+        "salary_max": 180000,
+        "source_currency": "USD",
+        "salary_is_predicted": "0",
+        "redirect_url": "https://www.adzuna.com/details/5997015107?utm_medium=api&utm_source=c7018400"
+      },
+      {
+        "id": "5978026926",
+        "title": "Software Engineer, Backend - Device Analytics",
+        "company": "Base Power Company",
+        "location": "Austin, Travis County",
+        "created": "2026-11-25T02:23:47Z",
+        "salary_min": 154443.28,
+        "salary_max": 154443.28,
+        "source_currency": "USD",
+        "salary_is_predicted": "1",
+        "redirect_url": "https://www.adzuna.com/details/5978026926?utm_medium=api&utm_source=c7018400"
+      },
+      {
+        "id": "5971847751",
+        "title": "Senior Software Engineer, Financial Integrity",
+        "company": "Coinbase",
+        "location": "Tarrytown, Travis County",
+        "created": "2026-11-19T11:40:12Z",
+        "salary_min": 162503.84,
+        "salary_max": 162503.84,
+        "source_currency": "USD",
+        "salary_is_predicted": "1",
+        "redirect_url": "https://www.adzuna.com/details/5971847751?utm_medium=api&utm_source=c7018400"
+      },
+      {
+        "id": "5999247465",
+        "title": "Staff Software Engineer Java/Backend/AI/Dispute Platform",
+        "company": "Visa",
+        "location": "Austin, Travis County",
+        "created": "2026-12-11T03:19:27Z",
+        "salary_min": 133300,
+        "salary_max": 213400,
+        "source_currency": "USD",
+        "salary_is_predicted": "0",
+        "redirect_url": "https://www.adzuna.com/details/5999247465?utm_medium=api&utm_source=c7018400"
+      },
+      {
+        "id": "5999906419",
+        "title": "Staff Software Engineer, Data Platform",
+        "company": "Coinbase",
+        "location": "Tarrytown, Travis County",
+        "created": "2026-12-11T11:45:38Z",
+        "salary_min": 162457.05,
+        "salary_max": 162457.05,
+        "source_currency": "USD",
+        "salary_is_predicted": "1",
+        "redirect_url": "https://www.adzuna.com/details/5999906419?utm_medium=api&utm_source=c7018400"
+      },
+      {
+        "id": "5999906028",
+        "title": "Software Engineer Full Stack / Backend I (Full Time) - United States",
+        "company": "Cisco",
+        "location": "Tarrytown, Travis County",
+        "created": "2026-12-11T11:45:30Z",
+        "salary_min": 119234.52,
+        "salary_max": 119234.52,
+        "source_currency": "USD",
+        "salary_is_predicted": "1",
+        "redirect_url": "https://www.adzuna.com/details/5999906028?utm_medium=api&utm_source=c7018400"
+      },
+      {
+        "id": "5980497397",
+        "title": "Sr. Software Engineer – Sustaining Engineering Group (SEG)",
+        "company": "Trend Micro",
+        "location": "Austin, Travis County",
+        "created": "2026-11-27T02:50:46Z",
+        "salary_min": 209506.7,
+        "salary_max": 209506.7,
+        "source_currency": "USD",
+        "salary_is_predicted": "1",
+        "redirect_url": "https://www.adzuna.com/details/5980497397?utm_medium=api&utm_source=c7018400"
+      },
+      {
+        "id": "5980421498",
+        "title": "Staff Software Engineer – Sustaining Engineering Group (SEG)",
+        "company": "Trend Micro",
+        "location": "Austin, Travis County",
+        "created": "2026-11-27T01:18:13Z",
+        "salary_min": 203286.6,
+        "salary_max": 203286.6,
+        "source_currency": "USD",
+        "salary_is_predicted": "1",
+        "redirect_url": "https://www.adzuna.com/details/5980421498?utm_medium=api&utm_source=c7018400"
+      },
+      {
+        "id": "6000450672",
+        "title": "Senior Software Engineer (.NET C# and SQL)",
+        "company": "Fathom Management LLC",
+        "location": "Travis Heights, Travis County",
+        "created": "2026-12-11T20:19:08Z",
+        "salary_min": 110000,
+        "salary_max": 120000,
+        "source_currency": "USD",
+        "salary_is_predicted": "0",
+        "redirect_url": "https://www.adzuna.com/details/6000450672?utm_medium=api&utm_source=c7018400"
+      },
+      {
+        "id": "5970238195",
+        "title": "Sr. Software Engineer, Falcon NG-SIEM, FrontTier Expansions (Hybrid)",
+        "company": "CrowdStrike",
+        "location": "Austin, Travis County",
+        "created": "2026-11-18T06:53:42Z",
+        "salary_min": 140000,
+        "salary_max": 220000,
+        "source_currency": "USD",
+        "salary_is_predicted": "0",
+        "redirect_url": "https://www.adzuna.com/details/5970238195?utm_medium=api&utm_source=c7018400"
+      },
+      {
+        "id": "5971749645",
+        "title": "Data Engineer II, JVM",
+        "company": "PlayStation",
+        "location": "Austin, Travis County",
+        "created": "2026-11-19T09:28:15Z",
+        "salary_min": 150100,
+        "salary_max": 225100,
+        "source_currency": "USD",
+        "salary_is_predicted": "0",
+        "redirect_url": "https://www.adzuna.com/details/5971749645?utm_medium=api&utm_source=c7018400"
+      },
+      {
+        "id": "5991794359",
+        "title": "Senior Systems Engineer – Angular / Node.js Full-Stack Developer",
+        "company": "Fathom Management LLC",
+        "location": "Travis Heights, Travis County",
+        "created": "2026-12-05T20:17:23Z",
+        "salary_min": 110000,
+        "salary_max": 120000,
+        "source_currency": "USD",
+        "salary_is_predicted": "0",
+        "redirect_url": "https://www.adzuna.com/details/5991794359?utm_medium=api&utm_source=c7018400"
+      },
+      {
+        "id": "5967006976",
+        "title": "Lead Principal Platform Software Engineer",
+        "company": "Oracle",
+        "location": "Tarrytown, Travis County",
+        "created": "2026-11-15T11:48:05Z",
+        "salary_min": 227492.64,
+        "salary_max": 227492.64,
+        "source_currency": "USD",
+        "salary_is_predicted": "1",
+        "redirect_url": "https://www.adzuna.com/details/5967006976?utm_medium=api&utm_source=c7018400"
+      },
+      {
+        "id": "5991332221",
+        "title": "Principal Platform Software Engineer- Oracle Health- US citizenship Required",
+        "company": "Oracle",
+        "location": "Tarrytown, Travis County",
+        "created": "2026-12-05T11:51:02Z",
+        "salary_min": 214299.8,
+        "salary_max": 214299.8,
+        "source_currency": "USD",
+        "salary_is_predicted": "1",
+        "redirect_url": "https://www.adzuna.com/details/5991332221?utm_medium=api&utm_source=c7018400"
+      },
+      {
+        "id": "5988273449",
+        "title": "Mid Level Ruby on Rails Backend Developer (Remote)",
+        "company": "GovCIO",
+        "location": "Tarrytown, Travis County",
+        "created": "2026-12-03T11:43:39Z",
+        "salary_min": 126804.58,
+        "salary_max": 126804.58,
+        "source_currency": "USD",
+        "salary_is_predicted": "1",
+        "redirect_url": "https://www.adzuna.com/details/5988273449?utm_medium=api&utm_source=c7018400"
+      },
+      {
+        "id": "5969148398",
+        "title": "Senior AI Engineer",
+        "company": "UPLERS INC",
+        "location": "Bee Cave, Travis County",
+        "created": "2026-11-17T10:09:55Z",
+        "salary_min": 109194.54,
+        "salary_max": 109194.54,
+        "source_currency": "USD",
+        "salary_is_predicted": "1",
+        "redirect_url": "https://www.adzuna.com/land/ad/5969148398?se=tnWMmNL38RGvXPXU7ZwZlg&utm_medium=api&utm_source=c7018400&v=37AD8277C326EAB9EF7D462CFD595D1A1C6D04F6"
+      },
+      {
+        "id": "5988225894",
+        "title": "Senior Software Engineer, Orchestration",
+        "company": "dbt Labs",
+        "location": "Bee Cave, Travis County",
+        "created": "2026-12-03T11:05:44Z",
+        "salary_min": 98256.67,
+        "salary_max": 98256.67,
+        "source_currency": "USD",
+        "salary_is_predicted": "1",
+        "redirect_url": "https://www.adzuna.com/land/ad/5988225894?se=tnWMmNL38RGvXPXU7ZwZlg&utm_medium=api&utm_source=c7018400&v=40AC158D593C42797A60AA3CA9BF05CACFA93097"
+      },
+      {
+        "id": "5989970169",
+        "title": "Senior Java Developer",
+        "company": "Judge Group, Inc.",
+        "location": "Bee Cave, Travis County",
+        "created": "2026-12-04T15:15:06Z",
+        "salary_min": 121980.04,
+        "salary_max": 121980.04,
+        "source_currency": "USD",
+        "salary_is_predicted": "1",
+        "redirect_url": "https://www.adzuna.com/land/ad/5989970169?se=tnWMmNL38RGvXPXU7ZwZlg&utm_medium=api&utm_source=c7018400&v=C1EEDFCF6CB010D3BDCAA0ABF7A11421603E3752"
+      },
+      {
+        "id": "5975257758",
+        "title": "Senior Software Engineer, Identity & Access Management (FedRamp)",
+        "company": "MongoDB",
+        "location": "Tarrytown, Travis County",
+        "created": "2026-11-22T11:59:01Z",
+        "salary_min": 158759.58,
+        "salary_max": 158759.58,
+        "source_currency": "USD",
+        "salary_is_predicted": "1",
+        "redirect_url": "https://www.adzuna.com/details/5975257758?utm_medium=api&utm_source=c7018400"
+      },
+      {
+        "id": "5994795629",
+        "title": "Senior Golang & Python Backend Engineer",
+        "company": "McAfee, Inc.",
+        "location": "Frisco, Collin County",
+        "created": "2026-12-08T11:47:36Z",
+        "salary_min": 220701.08,
+        "salary_max": 220701.08,
+        "source_currency": "USD",
+        "salary_is_predicted": "1",
+        "redirect_url": "https://www.adzuna.com/details/5994795629?utm_medium=api&utm_source=c7018400"
+      },
+      {
+        "id": "5977679654",
+        "title": "Java Developer - Senior",
+        "company": "Randstad Digital",
+        "location": "Bee Cave, Travis County",
+        "created": "2026-11-24T20:17:53Z",
+        "salary_min": 110558.32,
+        "salary_max": 110558.32,
+        "source_currency": "USD",
+        "salary_is_predicted": "1",
+        "redirect_url": "https://www.adzuna.com/land/ad/5977679654?se=tnWMmNL38RGvXPXU7ZwZlg&utm_medium=api&utm_source=c7018400&v=FCD0B6B1223A4402DFEF395E4433F66BFE1F0426"
+      },
+      {
+        "id": "5984912898",
+        "title": "Java Developer - Senior",
+        "company": "ManpowerGroup",
+        "location": "Tarrytown, Travis County",
+        "created": "2026-12-01T11:59:27Z",
+        "salary_min": 231409.9,
+        "salary_max": 231409.9,
+        "source_currency": "USD",
+        "salary_is_predicted": "1",
+        "redirect_url": "https://www.adzuna.com/details/5984912898?utm_medium=api&utm_source=c7018400"
+      },
+      {
+        "id": "5975258516",
+        "title": "Principal Platform Software Engineer",
+        "company": "Oracle",
+        "location": "Tarrytown, Travis County",
+        "created": "2026-11-22T11:59:37Z",
+        "salary_min": 300290.88,
+        "salary_max": 300290.88,
+        "source_currency": "USD",
+        "salary_is_predicted": "1",
+        "redirect_url": "https://www.adzuna.com/details/5975258516?utm_medium=api&utm_source=c7018400"
+      },
+      {
+        "id": "5980479700",
+        "title": "Staff Software Engineer",
+        "company": "Trend Micro",
+        "location": "Austin, Travis County",
+        "created": "2026-11-27T02:29:11Z",
+        "salary_min": 167313.27,
+        "salary_max": 167313.27,
+        "source_currency": "USD",
+        "salary_is_predicted": "1",
+        "redirect_url": "https://www.adzuna.com/details/5980479700?utm_medium=api&utm_source=c7018400"
+      },
+      {
+        "id": "5999249425",
+        "title": "Sr. Director, Software Engineering - Client Engineering",
+        "company": "Visa",
+        "location": "Austin, Travis County",
+        "created": "2026-12-11T03:19:48Z",
+        "salary_min": 204000,
+        "salary_max": 420000,
+        "source_currency": "USD",
+        "salary_is_predicted": "0",
+        "redirect_url": "https://www.adzuna.com/details/5999249425?utm_medium=api&utm_source=c7018400"
+      }
+    ],
+    "run_notes": [
+      "Clarification needed (2 question(s)).",
+      "Refined role from 'Engineer' to 'Backend Software Engineer' via clarification.",
+      "Refined location from 'Texas' to 'Austin, TX' via clarification.",
+      "Clarifying Q&A: What specific type of engineering role are you hiring for? -> Backend Software Engineer | Which city or metro area in Texas are you targeting? -> Austin, TX",
+      "Search plan drafted: titles=['Backend Software Engineer', 'Mid Backend Developer', 'Software Engineer Backend'], location='Austin, TX' (us), window=30d",
+      "Plan approved: titles=['Backend Software Engineer', 'Mid Backend Developer', 'Software Engineer Backend'], location='Austin, TX' (us), window=30d",
+      "Fetched 40 postings; dedupe (id -> normalized title/company/city) kept 26.",
+      "Relevance filter kept 25 of 26 postings.",
+      "Stats computed in Python: n=25, disclosed=7 (28.0%), predicted_excluded=18, outlook=Competitive.",
+      "FX rates: 1 USD = 1.0 USD",
+      "Verify passed: all brief numbers match computed stats."
+    ]
+  }
+}

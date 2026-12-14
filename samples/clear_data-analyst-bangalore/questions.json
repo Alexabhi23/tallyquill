@@ -1,0 +1,28 @@
+{
+  "clarify_skipped": true,
+  "questions": [],
+  "answers": [],
+  "plan_approval": {
+    "titles": [
+      "Mid Data Analyst",
+      "Data Analyst",
+      "Business Data Analyst"
+    ],
+    "location": "Bengaluru",
+    "country": "in",
+    "date_range_days": 30,
+    "target_n": 50,
+    "approved": false
+  },
+  "run_notes": [
+    "Assumptions: The role is specifically a Data Analyst.; The location is Bengaluru, India, which is sufficiently specific.",
+    "Search plan drafted: titles=['Mid Data Analyst', 'Data Analyst', 'Business Data Analyst'], location='Bengaluru' (in), window=30d",
+    "Plan approved: titles=['Mid Data Analyst', 'Data Analyst', 'Business Data Analyst'], location='Bengaluru' (in), window=30d",
+    "Fetched 100 postings; dedupe (id -> normalized title/company/city) kept 92.",
+    "Relevance filter kept 78 of 92 postings.",
+    "Excluded 1 posting(s) marked irrelevant during extraction.",
+    "Stats computed in Python: n=77, disclosed=6 (7.8%), predicted_excluded=0, outlook=Favourable.",
+    "FX rates: 1 INR = 1.0 INR",
+    "Verify passed: all brief numbers match computed stats."
+  ]
+}

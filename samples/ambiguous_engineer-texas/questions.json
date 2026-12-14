@@ -1,0 +1,50 @@
+{
+  "clarify_skipped": false,
+  "questions": [
+    "What specific type of engineering role are you hiring for?",
+    "Which city or metro area in Texas are you targeting?"
+  ],
+  "suggestions": [
+    [
+      "Software Engineer",
+      "Data Engineer",
+      "DevOps Engineer",
+      "Mechanical Engineer"
+    ],
+    [
+      "Austin",
+      "Dallas",
+      "Houston",
+      "San Antonio"
+    ]
+  ],
+  "answers": [
+    "Backend Software Engineer",
+    "Austin, TX"
+  ],
+  "plan_approval": {
+    "titles": [
+      "Backend Software Engineer",
+      "Mid Backend Developer",
+      "Software Engineer Backend"
+    ],
+    "location": "Austin, TX",
+    "country": "us",
+    "date_range_days": 30,
+    "target_n": 50,
+    "approved": false
+  },
+  "run_notes": [
+    "Clarification needed (2 question(s)).",
+    "Refined role from 'Engineer' to 'Backend Software Engineer' via clarification.",
+    "Refined location from 'Texas' to 'Austin, TX' via clarification.",
+    "Clarifying Q&A: What specific type of engineering role are you hiring for? -> Backend Software Engineer | Which city or metro area in Texas are you targeting? -> Austin, TX",
+    "Search plan drafted: titles=['Backend Software Engineer', 'Mid Backend Developer', 'Software Engineer Backend'], location='Austin, TX' (us), window=30d",
+    "Plan approved: titles=['Backend Software Engineer', 'Mid Backend Developer', 'Software Engineer Backend'], location='Austin, TX' (us), window=30d",
+    "Fetched 40 postings; dedupe (id -> normalized title/company/city) kept 26.",
+    "Relevance filter kept 25 of 26 postings.",
+    "Stats computed in Python: n=25, disclosed=7 (28.0%), predicted_excluded=18, outlook=Competitive.",
+    "FX rates: 1 USD = 1.0 USD",
+    "Verify passed: all brief numbers match computed stats."
+  ]
+}
