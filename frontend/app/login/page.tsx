@@ -4,7 +4,12 @@ import React, { Suspense, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Feather, KeyRound, Lock, Mail, UserPlus } from 'lucide-react';
-import { createClient, isSupabaseConfigured } from '@/lib/supabase/client';
+import {
+  createClient,
+  getAuthRedirectUrl,
+  isSupabaseConfigured,
+  sanitizeNextPath,
+} from '@/lib/supabase/client';
 import { Card } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
 import { BlockButton } from '@/components/ui/BlockButton';
@@ -19,16 +24,11 @@ const AUTH_TABS: Array<{ id: AuthMode; label: string }> = [
   { id: 'magic', label: 'Magic Link' },
 ];
 
-function sanitizeNext(rawNext: string | null): string {
-  if (!rawNext) return '/';
-  return rawNext.startsWith('/') && !rawNext.startsWith('//') ? rawNext : '/';
-}
-
 function LoginFormContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const urlError = searchParams.get('error');
-  const safeNext = sanitizeNext(searchParams.get('next'));
+  const safeNext = sanitizeNextPath(searchParams.get('next'));
   const { pushToast } = useToast();
 
   const [mode, setMode] = useState<AuthMode>('signin');
@@ -125,7 +125,7 @@ function LoginFormContent() {
     try {
       const supabase = createClient();
       const { error } = await supabase.auth.resetPasswordForEmail(trimmed, {
-        redirectTo: `${window.location.origin}/auth/callback?next=/reset-password`,
+        redirectTo: getAuthRedirectUrl('/reset-password'),
       });
       if (error) throw error;
       setNotice({
@@ -179,7 +179,7 @@ function LoginFormContent() {
         email: trimmed,
         password,
         options: {
-          emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(safeNext)}`,
+          emailRedirectTo: getAuthRedirectUrl(safeNext),
         },
       });
       if (error) throw error;
@@ -227,7 +227,7 @@ function LoginFormContent() {
       const { error } = await supabase.auth.signInWithOtp({
         email: trimmed,
         options: {
-          emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(safeNext)}`,
+          emailRedirectTo: getAuthRedirectUrl(safeNext),
         },
       });
       if (error) throw error;
@@ -257,7 +257,7 @@ function LoginFormContent() {
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
-          redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(safeNext)}`,
+          redirectTo: getAuthRedirectUrl(safeNext),
         },
       });
       if (error) throw error;

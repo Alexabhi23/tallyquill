@@ -23,7 +23,10 @@ Human-in-the-loop LangGraph agent that turns a hiring request into an evidence-b
 
 ### 1. Supabase
 1. Create a Supabase project and run `supabase/schema.sql` in the SQL Editor to provision `runs`, `briefs`, `user_prefs`, and `postings_cache` with RLS policies.
-2. In Supabase Auth, enable **Email + Password**, **Magic Link**, and/or **Google OAuth**, and add `http://localhost:3000/auth/callback` (plus your Vercel production callback URL) to **Redirect URLs**.
+2. In Supabase Auth, enable **Email + Password**, **Magic Link**, and/or **Google OAuth**.
+3. Under **Authentication → URL Configuration** in the Supabase Dashboard:
+   - **Site URL:** Set to your production Vercel URL (e.g. `https://your-app.vercel.app`) — prevents Supabase from falling back to `http://localhost:3000` in email links.
+   - **Redirect URLs:** Add both `https://your-app.vercel.app/auth/callback` and `http://localhost:3000/auth/callback`.
 
 ### 2. Environment Variables
 Copy `.env.example` to `.env` in the repo root (for the backend) and `frontend/.env.local.example` to `frontend/.env.local` (for Next.js):
@@ -53,6 +56,7 @@ cp frontend/.env.local.example frontend/.env.local
 | `NEXT_PUBLIC_SUPABASE_URL` | Frontend | Required (`frontend/.env.local`) | Required (Vercel) | Public Supabase project URL |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Frontend | Required (`frontend/.env.local`) | Required (Vercel) | Supports `sb_publishable_...` or legacy anon key |
 | `NEXT_PUBLIC_API_URL` | Frontend | Required (`frontend/.env.local`) | Required (Vercel) | Backend FastAPI URL (`http://localhost:8000` locally; Render URL in prod) |
+| `NEXT_PUBLIC_SITE_URL` | Frontend | Optional (`frontend/.env.local`) | Recommended (Vercel) | Production Vercel URL (`https://your-app.vercel.app`) so auth emails always point to the live app rather than `localhost`; unset locally uses browser origin |
 
 ### 3. Run Locally
 
@@ -72,7 +76,7 @@ curl http://localhost:8000/health
 ```
 
 **Frontend (Next.js 14):**
-Ensure `frontend/.env.local` is populated with the three `NEXT_PUBLIC_*` variables, then run:
+Ensure `frontend/.env.local` is populated with the required `NEXT_PUBLIC_*` variables (and optionally `NEXT_PUBLIC_SITE_URL`), then run:
 ```bash
 cd frontend
 npm install

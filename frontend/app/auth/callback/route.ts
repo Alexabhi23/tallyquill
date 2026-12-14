@@ -1,5 +1,7 @@
+import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import type { EmailOtpType } from '@supabase/supabase-js';
+import { sanitizeNextPath } from '@/lib/supabase/client';
 import { createClient } from '@/lib/supabase/server';
 
 const ALLOWED_OTP_TYPES = new Set<EmailOtpType>([
@@ -10,6 +12,12 @@ const ALLOWED_OTP_TYPES = new Set<EmailOtpType>([
   'email_change',
 ]);
 
+function redirectAndClearNext(url: string): NextResponse {
+  const res = NextResponse.redirect(url);
+  res.cookies.set('tq_auth_next', '', { path: '/', maxAge: 0 });
+  return res;
+}
+
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url);
   const code = searchParams.get('code');
@@ -17,12 +25,15 @@ export async function GET(request: Request) {
   const type = searchParams.get('type');
   const errorDescription =
     searchParams.get('error_description') || searchParams.get('error');
-  const next =
-    searchParams.get('next') ?? (type === 'recovery' ? '/reset-password' : '/');
-  const safeNext = next.startsWith('/') && !next.startsWith('//') ? next : '/';
+  const cookieStore = cookies();
+  const rawNext =
+    searchParams.get('next') ??
+    cookieStore.get('tq_auth_next')?.value ??
+    (type === 'recovery' ? '/reset-password' : null);
+  const safeNext = sanitizeNextPath(rawNext);
 
   if (errorDescription) {
-    return NextResponse.redirect(
+    return redirectAndClearNext(
       `${origin}/login?error=${encodeURIComponent(errorDescription)}`,
     );
   }
@@ -32,16 +43,16 @@ export async function GET(request: Request) {
   if (code) {
     const { error } = await supabase.auth.exchangeCodeForSession(code);
     if (!error) {
-      return NextResponse.redirect(`${origin}${safeNext}`);
+      return redirectAndClearNext(`${origin}${safeNext}`);
     }
-    return NextResponse.redirect(
+    return redirectAndClearNext(
       `${origin}/login?error=${encodeURIComponent(error.message)}`,
     );
   }
 
   if (tokenHash && type) {
     if (!ALLOWED_OTP_TYPES.has(type as EmailOtpType)) {
-      return NextResponse.redirect(
+      return redirectAndClearNext(
         `${origin}/login?error=${encodeURIComponent('Unsupported authentication verification type')}`,
       );
     }
@@ -50,14 +61,14 @@ export async function GET(request: Request) {
       type: type as EmailOtpType,
     });
     if (!error) {
-      return NextResponse.redirect(`${origin}${safeNext}`);
+      return redirectAndClearNext(`${origin}${safeNext}`);
     }
-    return NextResponse.redirect(
+    return redirectAndClearNext(
       `${origin}/login?error=${encodeURIComponent(error.message)}`,
     );
   }
 
-  return NextResponse.redirect(
+  return redirectAndClearNext(
     `${origin}/login?error=${encodeURIComponent('Missing authentication code or token')}`,
   );
 }
