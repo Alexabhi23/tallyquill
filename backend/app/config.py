@@ -21,7 +21,7 @@ class Settings(BaseSettings):
     SUPABASE_JWT_SECRET: str = ""
 
     GOOGLE_API_KEY: str = ""
-    GEMINI_MODEL: str = "gemini-2.5-flash"
+    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
     OPENAI_API_KEY: str = ""
     OPENAI_FALLBACK_MODEL: str = "gpt-4o-mini"
 
