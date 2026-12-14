@@ -88,6 +88,8 @@ export interface Insight {
 export interface SkillCount {
   name: string;
   count: number;
+  share_pct?: number;
+  posting_ids?: string[];
 }
 
 export interface SalaryStats {
@@ -171,10 +173,10 @@ export interface RunSummary {
 }
 
 export type SSEEvent =
-  | { event: 'run_started'; data: { run_id: string; request?: HireRequest } }
-  | { event: 'node_start'; data: { node: string; message?: string; timestamp?: string } }
-  | { event: 'node_end'; data: { node: string; status?: 'done' | 'failed'; message?: string; timestamp?: string } }
-  | { event: 'log'; data: { node?: string; message: string; timestamp?: string; level?: 'info' | 'warn' | 'error' } }
-  | { event: 'interrupt'; data: InterruptPayload & { run_id?: string } }
-  | { event: 'complete'; data: { run_id?: string; brief?: BriefData; stats?: RunStats; run_notes?: string[] } }
-  | { event: 'error'; data: { message: string; node?: string } };
+  | { event: 'run_started'; data: { run_id: string; thread_id?: string; request?: HireRequest } }
+  | { event: 'node_start'; data: { run_id?: string; node: string; message?: string; timestamp?: string } }
+  | { event: 'node_end'; data: { run_id?: string; node: string; status?: 'done' | 'failed'; message?: string; timestamp?: string; summary?: Record<string, unknown> } }
+  | { event: 'log'; data: { run_id?: string; node?: string; message: string; timestamp?: string; ts?: string; level?: 'info' | 'warn' | 'error' } }
+  | { event: 'interrupt'; data: InterruptPayload & { run_id?: string; thread_id?: string; payload?: InterruptPayload } }
+  | { event: 'complete'; data: { run_id?: string; status?: RunStatus; brief?: BriefData; stats?: RunStats; run_notes?: string[]; request?: HireRequest } }
+  | { event: 'error'; data: { run_id?: string; message: string; node?: string } };

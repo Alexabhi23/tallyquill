@@ -2,6 +2,7 @@ import { createClient } from '@/lib/supabase/client';
 import type {
   BriefData,
   HireRequest,
+  Insight,
   InterruptPayload,
   PostingEvidence,
   RunDetail,
@@ -40,6 +41,11 @@ function normalizeSkills(rawSkills: unknown): SkillCount[] {
     return {
       name: String(rec.name ?? rec.skill ?? ''),
       count: Number(rec.count ?? 0),
+      share_pct:
+        rec.share_pct !== undefined ? Number(rec.share_pct) : undefined,
+      posting_ids: Array.isArray(rec.posting_ids)
+        ? rec.posting_ids.map(String)
+        : undefined,
     };
   });
 }
@@ -112,6 +118,20 @@ export function normalizeBrief(raw: unknown, request?: HireRequest): BriefData |
     if (ev.id) evidenceMap[ev.id] = ev;
   }
 
+  const insights: Insight[] = Array.isArray(rec.insights)
+    ? rec.insights.map((item) => {
+        const ins = (item ?? {}) as Record<string, unknown>;
+        return {
+          text: String(ins.text ?? ''),
+          confidence: (ins.confidence ?? 'Medium') as Insight['confidence'],
+          n: Number(ins.n ?? 0),
+          posting_ids: Array.isArray(ins.posting_ids)
+            ? ins.posting_ids.map(String)
+            : [],
+        };
+      })
+    : [];
+
   return {
     title: rec.title
       ? String(rec.title)
@@ -122,7 +142,7 @@ export function normalizeBrief(raw: unknown, request?: HireRequest): BriefData |
     outlook: rec.outlook as BriefData['outlook'],
     salary: normalizeSalary(rec.salary as Record<string, unknown> | undefined),
     skills: normalizeSkills(rec.skills),
-    insights: Array.isArray(rec.insights) ? (rec.insights as BriefData['insights']) : [],
+    insights,
     recommendations: {
       target_title:
         (rawRecs.target_title as string | undefined) ||
@@ -148,21 +168,67 @@ const API_URL = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000').rep
   '',
 );
 
-async function getAuthHeaders(): Promise<Record<string, string>> {
-  const supabase = createClient();
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
+async function getAuthHeaders(
+  accessTokenOverride?: string,
+): Promise<Record<string, string>> {
+  let token = accessTokenOverride;
+  if (!token) {
+    const supabase = createClient();
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    token = session?.access_token;
+  }
 
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
   };
 
-  if (session?.access_token) {
-    headers.Authorization = `Bearer ${session.access_token}`;
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
   }
 
   return headers;
+}
+
+async function fetchWithAuth(
+  url: string,
+  init: RequestInit = {},
+): Promise<Response> {
+  const initialHeaders = await getAuthHeaders();
+  const res = await fetch(url, {
+    ...init,
+    headers: {
+      ...initialHeaders,
+      ...init.headers,
+    },
+  });
+
+  if (res.status !== 401) {
+    return res;
+  }
+
+  const supabase = createClient();
+  const { data, error } = await supabase.auth.refreshSession();
+  const refreshedToken = data.session?.access_token;
+  if (error || !refreshedToken) {
+    throw new Error('Session expired — please sign in again');
+  }
+
+  const retryHeaders = await getAuthHeaders(refreshedToken);
+  const retryRes = await fetch(url, {
+    ...init,
+    headers: {
+      ...retryHeaders,
+      ...init.headers,
+    },
+  });
+
+  if (retryRes.status === 401) {
+    throw new Error('Session expired — please sign in again');
+  }
+
+  return retryRes;
 }
 
 async function parseErrorMessage(res: Response): Promise<string> {
@@ -227,7 +293,10 @@ async function readSSEStream(
 
   while (true) {
     const { done, value } = await reader.read();
-    if (done) break;
+    if (done) {
+      buffer += decoder.decode();
+      break;
+    }
 
     buffer += decoder.decode(value, { stream: true });
     const parts = buffer.split(/\r?\n\r?\n/);
@@ -248,11 +317,9 @@ export async function startRunStream(
   onEvent: (event: SSEEvent) => void,
   signal?: AbortSignal,
 ): Promise<void> {
-  const headers = await getAuthHeaders();
-  const res = await fetch(`${API_URL}/runs`, {
+  const res = await fetchWithAuth(`${API_URL}/runs`, {
     method: 'POST',
     headers: {
-      ...headers,
       Accept: 'text/event-stream',
     },
     body: JSON.stringify(request),
@@ -272,16 +339,41 @@ export async function resumeRunStream(
   onEvent: (event: SSEEvent) => void,
   signal?: AbortSignal,
 ): Promise<void> {
-  const headers = await getAuthHeaders();
-  const res = await fetch(`${API_URL}/runs/${encodeURIComponent(runId)}/resume`, {
-    method: 'POST',
-    headers: {
-      ...headers,
-      Accept: 'text/event-stream',
+  const res = await fetchWithAuth(
+    `${API_URL}/runs/${encodeURIComponent(runId)}/resume`,
+    {
+      method: 'POST',
+      headers: {
+        Accept: 'text/event-stream',
+      },
+      body: JSON.stringify({ resume }),
+      signal,
     },
-    body: JSON.stringify({ resume }),
-    signal,
-  });
+  );
+
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res));
+  }
+
+  await readSSEStream(res, onEvent);
+}
+
+export async function subscribeRunStream(
+  runId: string,
+  onEvent: (ev: SSEEvent) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const res = await fetchWithAuth(
+    `${API_URL}/runs/${encodeURIComponent(runId)}/stream`,
+    {
+      method: 'GET',
+      headers: {
+        Accept: 'text/event-stream',
+      },
+      cache: 'no-store',
+      signal,
+    },
+  );
 
   if (!res.ok) {
     throw new Error(await parseErrorMessage(res));
@@ -291,10 +383,8 @@ export async function resumeRunStream(
 }
 
 export async function listRuns(): Promise<{ runs: RunSummary[] }> {
-  const headers = await getAuthHeaders();
-  const res = await fetch(`${API_URL}/runs`, {
+  const res = await fetchWithAuth(`${API_URL}/runs`, {
     method: 'GET',
-    headers,
     cache: 'no-store',
   });
 
@@ -307,10 +397,8 @@ export async function listRuns(): Promise<{ runs: RunSummary[] }> {
 }
 
 export async function getRun(runId: string): Promise<RunDetail> {
-  const headers = await getAuthHeaders();
-  const res = await fetch(`${API_URL}/runs/${encodeURIComponent(runId)}`, {
+  const res = await fetchWithAuth(`${API_URL}/runs/${encodeURIComponent(runId)}`, {
     method: 'GET',
-    headers,
     cache: 'no-store',
   });
 
@@ -337,12 +425,10 @@ export async function getRun(runId: string): Promise<RunDetail> {
 }
 
 export async function getBriefMarkdown(runId: string): Promise<string> {
-  const headers = await getAuthHeaders();
-  const res = await fetch(
+  const res = await fetchWithAuth(
     `${API_URL}/runs/${encodeURIComponent(runId)}/brief.md`,
     {
       method: 'GET',
-      headers,
       cache: 'no-store',
     },
   );
@@ -355,10 +441,8 @@ export async function getBriefMarkdown(runId: string): Promise<string> {
 }
 
 export async function getPrefs(): Promise<UserPrefs> {
-  const headers = await getAuthHeaders();
-  const res = await fetch(`${API_URL}/prefs`, {
+  const res = await fetchWithAuth(`${API_URL}/prefs`, {
     method: 'GET',
-    headers,
     cache: 'no-store',
   });
 
@@ -372,10 +456,8 @@ export async function getPrefs(): Promise<UserPrefs> {
 export async function updatePrefs(
   prefs: Partial<UserPrefs>,
 ): Promise<UserPrefs> {
-  const headers = await getAuthHeaders();
-  const res = await fetch(`${API_URL}/prefs`, {
+  const res = await fetchWithAuth(`${API_URL}/prefs`, {
     method: 'PUT',
-    headers,
     body: JSON.stringify(prefs),
   });
 

@@ -3,16 +3,38 @@ import { NextResponse, type NextRequest } from "next/server";
 
 const PUBLIC_PATHS = ["/login", "/auth/callback", "/design"];
 
+function sanitizeNextPath(rawNext: string | null | undefined): string {
+  if (!rawNext) return "/";
+  return rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "/";
+}
+
+function redirectWithCookies(
+  targetUrl: URL,
+  supabaseResponse: NextResponse,
+): NextResponse {
+  const redirectRes = NextResponse.redirect(targetUrl);
+  supabaseResponse.cookies.getAll().forEach((cookie) => {
+    redirectRes.cookies.set(cookie.name, cookie.value, cookie);
+  });
+  return redirectRes;
+}
+
 export async function middleware(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request });
 
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const supabaseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").trim();
+  const supabaseAnonKey = (
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? ""
+  ).trim();
 
   if (
     !supabaseUrl ||
     !supabaseAnonKey ||
-    supabaseUrl.includes("[YOUR-PROJECT-REF]")
+    supabaseUrl.includes("[YOUR-PROJECT-REF]") ||
+    supabaseUrl.includes("placeholder.supabase.co") ||
+    supabaseAnonKey === "your-supabase-anon-key" ||
+    supabaseAnonKey.startsWith("your-") ||
+    supabaseAnonKey.includes("placeholder-anon-key")
   ) {
     return supabaseResponse;
   }
@@ -45,17 +67,28 @@ export async function middleware(request: NextRequest) {
     (p) => pathname === p || pathname.startsWith(`${p}/`),
   );
 
-  if (!user && !isPublic) {
+  // Allow /reset-password when authenticated OR when arriving directly with recovery query params
+  const isResetPasswordRoute =
+    pathname === "/reset-password" || pathname.startsWith("/reset-password/");
+  const hasRecoveryParams =
+    request.nextUrl.searchParams.has("code") ||
+    (request.nextUrl.searchParams.has("token_hash") &&
+      request.nextUrl.searchParams.get("type") === "recovery");
+
+  if (!user && !isPublic && !(isResetPasswordRoute && hasRecoveryParams)) {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/login";
-    loginUrl.searchParams.set("next", pathname);
-    return NextResponse.redirect(loginUrl);
+    loginUrl.search = "";
+    const intendedPath = `${pathname}${request.nextUrl.search}`;
+    loginUrl.searchParams.set("next", sanitizeNextPath(intendedPath));
+    return redirectWithCookies(loginUrl, supabaseResponse);
   }
 
   if (user && pathname === "/login") {
-    const homeUrl = request.nextUrl.clone();
-    homeUrl.pathname = "/";
-    return NextResponse.redirect(homeUrl);
+    const safeNext = sanitizeNextPath(request.nextUrl.searchParams.get("next"));
+    const targetPath = safeNext.startsWith("/login") ? "/" : safeNext;
+    const targetUrl = new URL(targetPath, request.url);
+    return redirectWithCookies(targetUrl, supabaseResponse);
   }
 
   return supabaseResponse;

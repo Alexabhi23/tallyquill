@@ -1,9 +1,23 @@
 import { createBrowserClient } from "@supabase/ssr";
 
 export function isSupabaseConfigured(): boolean {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
-  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "";
-  return Boolean(url && key && !url.includes("[YOUR-PROJECT-REF]"));
+  const url = (process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").trim();
+  const key = (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "").trim();
+  if (!url || !key) return false;
+  if (
+    url.includes("[YOUR-PROJECT-REF]") ||
+    url.includes("placeholder.supabase.co")
+  ) {
+    return false;
+  }
+  if (
+    key === "your-supabase-anon-key" ||
+    key.startsWith("your-") ||
+    key.includes("placeholder-anon-key")
+  ) {
+    return false;
+  }
+  return true;
 }
 
 export function createClient() {

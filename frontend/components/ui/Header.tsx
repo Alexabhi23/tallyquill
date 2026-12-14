@@ -7,6 +7,7 @@ import { Feather, LogOut, Menu, X } from 'lucide-react';
 import { createClient, isSupabaseConfigured } from '@/lib/supabase/client';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { BlockButton } from '@/components/ui/BlockButton';
+import { useToast } from '@/components/ui/Toast';
 
 const NAV_LINKS = [
   { href: '/', label: 'New Run' },
@@ -17,6 +18,7 @@ const NAV_LINKS = [
 export function Header() {
   const pathname = usePathname();
   const router = useRouter();
+  const { pushToast } = useToast();
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -42,10 +44,28 @@ export function Header() {
   }, []);
 
   const handleSignOut = async () => {
-    const supabase = createClient();
-    await supabase.auth.signOut();
-    router.push('/login');
-    router.refresh();
+    setMenuOpen(false);
+    try {
+      const supabase = createClient();
+      const { error } = await supabase.auth.signOut();
+      if (error) {
+        pushToast({
+          tone: 'error',
+          title: 'Sign-out failed',
+          message: error.message,
+        });
+        return;
+      }
+      router.push('/login');
+      router.refresh();
+    } catch (err) {
+      pushToast({
+        tone: 'error',
+        title: 'Sign-out failed',
+        message:
+          err instanceof Error ? err.message : 'Unable to sign out right now.',
+      });
+    }
   };
 
   return (
