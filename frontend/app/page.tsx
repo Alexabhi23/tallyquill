@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, Sparkles } from 'lucide-react';
 import { getPrefs, updatePrefs } from '@/lib/api';
+import { createClient, isSupabaseConfigured } from '@/lib/supabase/client';
 import { useRunStream } from '@/lib/run-stream-context';
 import { Header } from '@/components/ui/Header';
 import { Card } from '@/components/ui/Card';
@@ -57,33 +58,45 @@ export default function RequestPage() {
 
   useEffect(() => {
     let active = true;
-    getPrefs()
-      .then((loaded) => {
-        if (!active) return;
-        setPrefs((prev) => ({
-          currency: dirtyCurrencyRef.current
-            ? prev.currency
-            : loaded.currency || prev.currency,
-          seniority: dirtySeniorityRef.current
-            ? prev.seniority
-            : loaded.seniority || prev.seniority,
-          default_location: dirtyLocationRef.current
-            ? prev.default_location
-            : loaded.default_location ?? prev.default_location,
-        }));
-        if (loaded.currency && !dirtyCurrencyRef.current) {
-          setCurrency(loaded.currency);
-        }
-        if (loaded.seniority && !dirtySeniorityRef.current) {
-          setSeniority(loaded.seniority);
-        }
-        if (loaded.default_location && !dirtyLocationRef.current) {
-          setLocation((prev) => prev || loaded.default_location);
-        }
-      })
-      .catch(() => {
-        // Backend may not be running or user not signed in yet; keep defaults.
-      });
+    const load = async () => {
+      if (isSupabaseConfigured()) {
+        const supabase = createClient();
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        if (!session) return;
+      }
+
+      getPrefs()
+        .then((loaded) => {
+          if (!active) return;
+          setPrefs((prev) => ({
+            currency: dirtyCurrencyRef.current
+              ? prev.currency
+              : loaded.currency || prev.currency,
+            seniority: dirtySeniorityRef.current
+              ? prev.seniority
+              : loaded.seniority || prev.seniority,
+            default_location: dirtyLocationRef.current
+              ? prev.default_location
+              : loaded.default_location ?? prev.default_location,
+          }));
+          if (loaded.currency && !dirtyCurrencyRef.current) {
+            setCurrency(loaded.currency);
+          }
+          if (loaded.seniority && !dirtySeniorityRef.current) {
+            setSeniority(loaded.seniority);
+          }
+          if (loaded.default_location && !dirtyLocationRef.current) {
+            setLocation((prev) => prev || loaded.default_location);
+          }
+        })
+        .catch(() => {
+          // Backend may not be running yet; keep defaults.
+        });
+    };
+
+    load();
 
     return () => {
       active = false;
@@ -108,6 +121,21 @@ export default function RequestPage() {
     if (key === 'default_location') {
       dirtyLocationRef.current = true;
       if (nextVal) setLocation(nextVal);
+    }
+
+    if (isSupabaseConfigured()) {
+      const supabase = createClient();
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      if (!session) {
+        pushToast({
+          tone: 'info',
+          title: 'Applied locally',
+          message: 'Sign in to save defaults across sessions.',
+        });
+        return;
+      }
     }
 
     try {
@@ -148,6 +176,23 @@ export default function RequestPage() {
 
     setErrors({});
     setSubmitting(true);
+
+    if (isSupabaseConfigured()) {
+      const supabase = createClient();
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      if (!session) {
+        pushToast({
+          tone: 'info',
+          title: 'Sign in required',
+          message: 'Please sign in to launch a market research run.',
+        });
+        setSubmitting(false);
+        router.push('/login?next=/');
+        return;
+      }
+    }
 
     try {
       const runId = await startRun({

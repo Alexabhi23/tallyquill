@@ -1,7 +1,7 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const PUBLIC_PATHS = ["/login", "/auth/callback", "/design"];
+const PUBLIC_PATHS = ["/", "/login", "/auth/callback", "/design"];
 
 function sanitizeNextPath(rawNext: string | null | undefined): string {
   if (!rawNext) return "/";
@@ -63,8 +63,8 @@ export async function middleware(request: NextRequest) {
   } = await supabase.auth.getUser();
 
   const pathname = request.nextUrl.pathname;
-  const isPublic = PUBLIC_PATHS.some(
-    (p) => pathname === p || pathname.startsWith(`${p}/`),
+  const isPublic = PUBLIC_PATHS.some((p) =>
+    p === "/" ? pathname === "/" : pathname === p || pathname.startsWith(`${p}/`),
   );
 
   // Allow /reset-password when authenticated OR when arriving directly with recovery query params
