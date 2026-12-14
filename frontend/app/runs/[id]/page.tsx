@@ -1,9 +1,15 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { ArrowRight, CheckCircle2, Plus, Trash2 } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowRight,
+  CheckCircle2,
+  Plus,
+  Trash2,
+} from 'lucide-react';
 import { getRun } from '@/lib/api';
 import { toGraphNodeItems, useRunStream } from '@/lib/run-stream-context';
 import { Header } from '@/components/ui/Header';
@@ -19,6 +25,7 @@ import { useToast } from '@/components/ui/Toast';
 import type {
   ClarifyingQuestion,
   GraphNodeId,
+  PlanPayload,
   RunDetail,
   RunStatus,
 } from '@/lib/types';
@@ -58,7 +65,11 @@ export default function LiveRunPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const runId = params.id;
-  const { runs, resumeRun, hydrateFromDetail } = useRunStream();
+  const { runs, resumeRun, hydrateFromDetail, reconnectRun } = useRunStream() as ReturnType<
+    typeof useRunStream
+  > & {
+    reconnectRun?: (runId: string) => Promise<void>;
+  };
   const { pushToast } = useToast();
 
   const [detail, setDetail] = useState<RunDetail | null>(null);
@@ -68,13 +79,27 @@ export default function LiveRunPage() {
 
   // Clarify state
   const [answers, setAnswers] = useState<string[]>([]);
+  const [clarifyEmptyNotice, setClarifyEmptyNotice] = useState(false);
 
   // Plan approval state
   const [titles, setTitles] = useState<string[]>([]);
   const [newTitle, setNewTitle] = useState('');
+  const [planLocation, setPlanLocation] = useState('');
+  const [planDays, setPlanDays] = useState<number>(30);
   const [resuming, setResuming] = useState(false);
 
+  const wasStreamingRef = useRef(false);
+  const lastInterruptKeyRef = useRef<string | null>(null);
+  const reconnectedRunRef = useRef<string | null>(null);
+
   const liveRun = runs[runId];
+
+  useEffect(() => {
+    wasStreamingRef.current = false;
+    lastInterruptKeyRef.current = null;
+    reconnectedRunRef.current = null;
+    setClarifyEmptyNotice(false);
+  }, [runId]);
 
   useEffect(() => {
     let active = true;
@@ -104,10 +129,29 @@ export default function LiveRunPage() {
     };
   }, [runId, hydrateFromDetail]);
 
+  // Reconnect live SSE stream when loading an in-progress run
+  useEffect(() => {
+    if (
+      detail?.status === 'running' &&
+      !liveRun?.isStreaming &&
+      reconnectedRunRef.current !== runId &&
+      typeof reconnectRun === 'function'
+    ) {
+      reconnectedRunRef.current = runId;
+      void reconnectRun(runId).catch(() => {
+        // Stream errors are captured in liveRun state
+      });
+    }
+  }, [detail?.status, liveRun?.isStreaming, reconnectRun, runId]);
+
   const effectiveStatus: RunStatus =
     liveRun?.status ?? detail?.status ?? 'running';
   const effectiveInterrupt =
-    liveRun?.interrupt ?? detail?.current_interrupt ?? null;
+    effectiveStatus === 'paused'
+      ? liveRun
+        ? liveRun.interrupt
+        : detail?.current_interrupt ?? null
+      : null;
   const effectiveLogs = useMemo(
     () => (liveRun?.logs?.length ? liveRun.logs : detail?.logs ?? []),
     [liveRun?.logs, detail?.logs],
@@ -117,25 +161,54 @@ export default function LiveRunPage() {
     [liveRun?.nodes],
   );
 
-  // Sync question/plan inputs when an interrupt arrives
+  // Sync question/plan inputs only when a new interrupt arrives
   useEffect(() => {
-    if (!effectiveInterrupt) return;
+    if (!effectiveInterrupt) {
+      lastInterruptKeyRef.current = null;
+      return;
+    }
     if (effectiveInterrupt.type === 'clarify') {
+      const key = `clarify:${JSON.stringify(effectiveInterrupt.questions || [])}`;
+      if (lastInterruptKeyRef.current === key) return;
+      lastInterruptKeyRef.current = key;
       const qs = normalizeQuestions(
         effectiveInterrupt.questions || [],
         effectiveInterrupt.suggestions,
       );
-      setAnswers((prev) =>
-        qs.map((_, idx) => prev[idx] ?? ''),
-      );
+      setAnswers(qs.map(() => ''));
+      setClarifyEmptyNotice(false);
     } else if (effectiveInterrupt.type === 'plan_approval') {
-      setTitles(effectiveInterrupt.plan?.titles || []);
+      const planObj = effectiveInterrupt.plan as
+        | (PlanPayload & { date_range_days?: number })
+        | undefined;
+      const key = `plan_approval:${JSON.stringify(planObj || {})}`;
+      if (lastInterruptKeyRef.current === key) return;
+      lastInterruptKeyRef.current = key;
+      setTitles(planObj?.titles || []);
+      setPlanLocation(planObj?.location || detail?.request.location || '');
+      const initialDays = Number(
+        planObj?.date_range_days ?? planObj?.max_days_old ?? 30,
+      );
+      setPlanDays(
+        Number.isFinite(initialDays) && initialDays > 0 ? initialDays : 30,
+      );
     }
-  }, [effectiveInterrupt]);
+  }, [effectiveInterrupt, detail?.request.location]);
 
-  // Auto-navigate to brief shortly after completion during live watch
+  // Auto-navigate to brief only when transitioning from live streaming -> completed
   useEffect(() => {
-    if (liveRun?.status === 'completed' && !liveRun.isStreaming) {
+    if (liveRun?.isStreaming) {
+      wasStreamingRef.current = true;
+    }
+  }, [liveRun?.isStreaming]);
+
+  useEffect(() => {
+    if (
+      wasStreamingRef.current &&
+      liveRun?.status === 'completed' &&
+      !liveRun.isStreaming
+    ) {
+      wasStreamingRef.current = false;
       const timer = window.setTimeout(() => {
         router.push(`/runs/${runId}/brief`);
       }, 1200);
@@ -150,11 +223,10 @@ export default function LiveRunPage() {
     );
   }, [effectiveLogs, selectedNode]);
 
-  const handleResumeClarify = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitClarify = async (trimmedAnswers: string[]) => {
     setResuming(true);
     try {
-      await resumeRun(runId, { answers });
+      await resumeRun(runId, { answers: trimmedAnswers });
     } catch (err) {
       pushToast({
         tone: 'error',
@@ -164,6 +236,18 @@ export default function LiveRunPage() {
     } finally {
       setResuming(false);
     }
+  };
+
+  const handleResumeClarify = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedAnswers = answers.map((a) => a.trim());
+    const allEmpty = trimmedAnswers.every((a) => !a);
+    if (allEmpty && !clarifyEmptyNotice) {
+      setClarifyEmptyNotice(true);
+      return;
+    }
+    setClarifyEmptyNotice(false);
+    await submitClarify(trimmedAnswers);
   };
 
   const handleApprovePlan = async (e: React.FormEvent) => {
@@ -177,18 +261,33 @@ export default function LiveRunPage() {
       });
       return;
     }
+    const cleanedLocation = planLocation.trim();
+    if (!cleanedLocation) {
+      pushToast({
+        tone: 'warning',
+        title: 'Location required',
+        message: 'Enter a target location before approving.',
+      });
+      return;
+    }
+    const safeDays = Math.max(
+      1,
+      Math.min(365, Math.round(Number(planDays) || 30)),
+    );
     setResuming(true);
     try {
       const basePlan =
         effectiveInterrupt?.type === 'plan_approval'
           ? effectiveInterrupt.plan
-          : { titles: cleanedTitles, location: detail?.request.location || '' };
+          : { titles: cleanedTitles, location: cleanedLocation };
 
       await resumeRun(runId, {
         approved: true,
         plan: {
           ...basePlan,
           titles: cleanedTitles,
+          location: cleanedLocation,
+          date_range_days: safeDays,
         },
       });
     } catch (err) {
@@ -284,6 +383,62 @@ export default function LiveRunPage() {
               retries={liveRun?.retries ?? 0}
             />
 
+            {/* Failed / Lost-Checkpoint Banners */}
+            {effectiveStatus === 'failed' ? (
+              <div
+                role="alert"
+                className="bg-red text-[#111111] border-3 border-ink shadow-md p-24 flex flex-col sm:flex-row sm:items-center justify-between gap-16"
+              >
+                <div className="flex items-start gap-12">
+                  <AlertTriangle
+                    className="w-[24px] h-[24px] shrink-0 mt-2"
+                    aria-hidden="true"
+                  />
+                  <div className="flex flex-col gap-4">
+                    <span className="font-mono text-[12px] font-bold uppercase tracking-[0.08em]">
+                      Run Failed
+                    </span>
+                    <p className="text-body font-bold text-[#111111]">
+                      {liveRun?.error || 'Run failed'}
+                    </p>
+                  </div>
+                </div>
+                <Link href="/" className="shrink-0">
+                  <BlockButton variant="secondary">Start New Run</BlockButton>
+                </Link>
+              </div>
+            ) : null}
+
+            {effectiveStatus === 'paused' && !effectiveInterrupt ? (
+              <div
+                role="status"
+                className="bg-kraft text-ink border-3 border-ink shadow-md p-24 flex flex-col sm:flex-row sm:items-center justify-between gap-16"
+              >
+                <div className="flex items-start gap-12">
+                  <AlertTriangle
+                    className="w-[24px] h-[24px] shrink-0 mt-2"
+                    aria-hidden="true"
+                  />
+                  <div className="flex flex-col gap-4">
+                    <span className="font-mono text-[12px] font-bold uppercase tracking-[0.08em]">
+                      Paused Checkpoint Unavailable
+                    </span>
+                    <p className="text-body font-medium text-ink">
+                      This run is paused, but the saved checkpoint state could
+                      not be loaded (for example, after a server restart with{' '}
+                      <code className="font-mono font-bold">
+                        CHECKPOINTER=memory
+                      </code>
+                      ).
+                    </p>
+                  </div>
+                </div>
+                <Link href="/" className="shrink-0">
+                  <BlockButton variant="primary">Start New Run</BlockButton>
+                </Link>
+              </div>
+            ) : null}
+
             {/* Human-in-the-loop Pause Cards */}
             {effectiveStatus === 'paused' &&
             effectiveInterrupt?.type === 'clarify' ? (
@@ -313,25 +468,54 @@ export default function LiveRunPage() {
                           question={q.question}
                           suggestions={q.suggestions}
                           value={answers[idx] ?? ''}
-                          onChange={(val) =>
+                          onChange={(val) => {
+                            if (val.trim()) setClarifyEmptyNotice(false);
                             setAnswers((prev) => {
                               const next = [...prev];
                               next[idx] = val;
                               return next;
-                            })
-                          }
+                            });
+                          }}
                         />
                       ),
                     )}
                   </div>
 
-                  <div className="flex justify-end">
+                  {clarifyEmptyNotice ? (
+                    <div
+                      role="status"
+                      className="p-16 border-3 border-ink bg-kraft text-ink flex flex-col sm:flex-row sm:items-center justify-between gap-12"
+                    >
+                      <p className="text-small font-medium text-ink">
+                        No clarifying answers entered yet. Add a note above, or
+                        confirm to skip with defaults.
+                      </p>
+                      <BlockButton
+                        type="button"
+                        variant="secondary"
+                        disabled={resuming}
+                        onClick={() => {
+                          setClarifyEmptyNotice(false);
+                          void submitClarify(answers.map((a) => a.trim()));
+                        }}
+                      >
+                        Skip &amp; Resume
+                      </BlockButton>
+                    </div>
+                  ) : answers.every((a) => !a.trim()) ? (
+                    <p className="text-small text-ink-soft">
+                      Tip: Tap a suggested chip or enter your own note above, or
+                      submit to skip with defaults.
+                    </p>
+                  ) : null}
+
+                  <div className="flex flex-wrap items-center justify-end gap-12">
                     <BlockButton
                       type="submit"
                       variant="primary"
                       loading={resuming}
                     >
-                      Resume Run
+                      {clarifyEmptyNotice ? 'Confirm & Skip' : 'Resume Run'}
                     </BlockButton>
                   </div>
                 </form>
@@ -354,9 +538,10 @@ export default function LiveRunPage() {
                         Review title variants before fetching Adzuna jobs
                       </h2>
                       <p className="text-small text-ink-soft">
-                        Location:{' '}
+                        Target location:{' '}
                         <strong className="text-ink">
-                          {effectiveInterrupt.plan?.location ||
+                          {planLocation ||
+                            effectiveInterrupt.plan?.location ||
                             detail?.request.location}
                         </strong>
                         {effectiveInterrupt.plan?.target_n ? (
@@ -372,10 +557,33 @@ export default function LiveRunPage() {
                       </p>
                     </div>
 
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-16">
+                      <Input
+                        label="Search Location"
+                        placeholder="e.g. Austin, TX or India"
+                        value={planLocation}
+                        onChange={(e) => setPlanLocation(e.target.value)}
+                      />
+                      <Input
+                        label="Date Window (Days)"
+                        type="number"
+                        min={1}
+                        max={365}
+                        value={String(planDays)}
+                        onChange={(e) => {
+                          const parsed = Number(e.target.value);
+                          setPlanDays(
+                            Number.isFinite(parsed) ? parsed : 30,
+                          );
+                        }}
+                        helperText="Lookback window in days (1–365)."
+                      />
+                    </div>
+
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-12">
                       {titles.map((title, idx) => (
                         <div
-                          key={`${idx}-${title}`}
+                          key={idx}
                           className="flex items-center gap-8 p-8 border-3 border-ink bg-paper shadow-sm"
                         >
                           <input
@@ -388,7 +596,7 @@ export default function LiveRunPage() {
                                 prev.map((t, i) => (i === idx ? val : t)),
                               );
                             }}
-                            className="flex-1 min-w-0 min-h-[36px] px-8 bg-card text-ink border-2 border-ink rounded-[4px] font-sans text-small font-bold"
+                            className="flex-1 min-w-0 min-h-[44px] px-8 bg-card text-ink border-2 border-ink rounded-[4px] font-sans text-small font-bold"
                           />
                           <button
                             type="button"
@@ -397,8 +605,8 @@ export default function LiveRunPage() {
                                 prev.filter((_, i) => i !== idx),
                               )
                             }
-                            aria-label={`Remove title ${title}`}
-                            className="inline-flex items-center justify-center w-[36px] h-[36px] border-2 border-ink rounded-[4px] bg-red text-[#111111] shrink-0"
+                            aria-label={`Remove title ${title || `variant ${idx + 1}`}`}
+                            className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] w-[44px] h-[44px] border-2 border-ink rounded-[4px] bg-red text-[#111111] shrink-0"
                           >
                             <Trash2
                               className="w-[16px] h-[16px]"

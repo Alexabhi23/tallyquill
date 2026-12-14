@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, Sparkles } from 'lucide-react';
 import { getPrefs, updatePrefs } from '@/lib/api';
@@ -51,15 +51,33 @@ export default function RequestPage() {
   const [errors, setErrors] = useState<{ role?: string; location?: string }>({});
   const [submitting, setSubmitting] = useState(false);
 
+  const dirtyCurrencyRef = useRef(false);
+  const dirtySeniorityRef = useRef(false);
+  const dirtyLocationRef = useRef(false);
+
   useEffect(() => {
     let active = true;
     getPrefs()
       .then((loaded) => {
         if (!active) return;
-        setPrefs(loaded);
-        if (loaded.currency) setCurrency(loaded.currency);
-        if (loaded.seniority) setSeniority(loaded.seniority);
-        if (loaded.default_location) {
+        setPrefs((prev) => ({
+          currency: dirtyCurrencyRef.current
+            ? prev.currency
+            : loaded.currency || prev.currency,
+          seniority: dirtySeniorityRef.current
+            ? prev.seniority
+            : loaded.seniority || prev.seniority,
+          default_location: dirtyLocationRef.current
+            ? prev.default_location
+            : loaded.default_location ?? prev.default_location,
+        }));
+        if (loaded.currency && !dirtyCurrencyRef.current) {
+          setCurrency(loaded.currency);
+        }
+        if (loaded.seniority && !dirtySeniorityRef.current) {
+          setSeniority(loaded.seniority);
+        }
+        if (loaded.default_location && !dirtyLocationRef.current) {
           setLocation((prev) => prev || loaded.default_location);
         }
       })
@@ -79,9 +97,18 @@ export default function RequestPage() {
     const optimistic = { ...prefs, [key]: nextVal };
     setPrefs(optimistic);
 
-    if (key === 'currency' && nextVal) setCurrency(nextVal);
-    if (key === 'seniority' && nextVal) setSeniority(nextVal);
-    if (key === 'default_location') setLocation(nextVal);
+    if (key === 'currency') {
+      dirtyCurrencyRef.current = true;
+      if (nextVal) setCurrency(nextVal);
+    }
+    if (key === 'seniority') {
+      dirtySeniorityRef.current = true;
+      if (nextVal) setSeniority(nextVal);
+    }
+    if (key === 'default_location') {
+      dirtyLocationRef.current = true;
+      if (nextVal) setLocation(nextVal);
+    }
 
     try {
       const saved = await updatePrefs({ [key]: nextVal });
@@ -208,7 +235,10 @@ export default function RequestPage() {
                 label="Location"
                 placeholder="e.g. Bengaluru, India or Austin, TX"
                 value={location}
-                onChange={(e) => setLocation(e.target.value)}
+                onChange={(e) => {
+                  dirtyLocationRef.current = true;
+                  setLocation(e.target.value);
+                }}
                 error={errors.location}
                 helperText="City, state, or country supported by Adzuna."
               />
@@ -224,7 +254,10 @@ export default function RequestPage() {
                   <Chip
                     key={opt.id}
                     selected={seniority === opt.id}
-                    onClick={() => setSeniority(opt.id)}
+                    onClick={() => {
+                      dirtySeniorityRef.current = true;
+                      setSeniority(opt.id);
+                    }}
                   >
                     {opt.label}
                   </Chip>
@@ -260,7 +293,10 @@ export default function RequestPage() {
                   <Chip
                     key={code}
                     selected={currency === code}
-                    onClick={() => setCurrency(code)}
+                    onClick={() => {
+                      dirtyCurrencyRef.current = true;
+                      setCurrency(code);
+                    }}
                   >
                     {code}
                   </Chip>

@@ -9,7 +9,9 @@
   --ink-soft: #4A4A4A;
   --yellow: #FFD93D;
   --blue: #4D96FF;
+  --blue-text: #1D5FD6;
   --red: #FF6B6B;
+  --red-text: #B42318;
   --green: #6BCB77;
   --orange: #FFA94D;
   --tape: #F2E2A8;
@@ -27,7 +29,9 @@
   --ink-soft: #B9B29A;
   --yellow: #FFD93D;
   --blue: #6FAAFF;
+  --blue-text: #8AB8FF;
   --red: #FF8585;
+  --red-text: #FF9E9E;
   --green: #7ED98A;
   --orange: #FFB866;
   --tape: #5A4E2A;
@@ -61,6 +65,11 @@
 
 .on-accent {
   color: #111111;
+}
+
+.bg-blue:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
 }
 
 /* Torn paper bottom edge for Run-Notes Strip */

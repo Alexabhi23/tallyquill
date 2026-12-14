@@ -28,7 +28,7 @@ export function RunNotesStrip({
       {/* Taped top edge */}
       <div
         aria-hidden="true"
-        className="absolute top-0 left-1/2 -translate-x-1/2 w-[132px] h-[24px] bg-tape border-2 border-ink -rotate-[1.5deg] z-sticky"
+        className="absolute top-0 left-1/2 -translate-x-1/2 w-[132px] h-[24px] bg-tape border-2 border-ink -rotate-[1.5deg] z-card"
       />
 
       <div className="bg-kraft text-ink border-3 border-ink torn-bottom px-24 pt-32 pb-48">

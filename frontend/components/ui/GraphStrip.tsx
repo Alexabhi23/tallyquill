@@ -53,7 +53,7 @@ const NODE_STYLE: Record<GraphNodeStatus, string> = {
 function StatusIcon({ status }: { status: GraphNodeStatus }) {
   switch (status) {
     case 'running':
-      return <Loader2 className="w-[14px] h-[14px] animate-spin" aria-hidden="true" />;
+      return <Loader2 className="w-[14px] h-[14px] animate-spin motion-reduce:animate-none" aria-hidden="true" />;
     case 'paused':
       return <Pause className="w-[14px] h-[14px]" aria-hidden="true" />;
     case 'done':
@@ -111,7 +111,7 @@ export function GraphStrip({
             <button
               type="button"
               onClick={() => onSelectNode(null)}
-              className="min-h-[44px] px-12 font-mono text-[12px] underline text-blue font-bold"
+              className="min-h-[44px] px-12 font-mono text-[12px] underline text-blue-text font-bold"
             >
               Show all logs
             </button>

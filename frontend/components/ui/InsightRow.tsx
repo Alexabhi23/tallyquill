@@ -27,7 +27,7 @@ export function InsightRow({
 
       <div className="flex items-center gap-12 shrink-0 self-end sm:self-center">
         <span className="inline-flex items-center px-8 py-4 border-2 border-ink bg-paper font-mono text-[12px] text-ink tabular-nums">
-          {insight.posting_ids.length || insight.n} refs
+          {(insight.posting_ids ?? []).length || insight.n} refs
         </span>
         <button
           type="button"

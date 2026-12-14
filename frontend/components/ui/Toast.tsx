@@ -70,7 +70,7 @@ export function ToastCard({
             type="button"
             onClick={() => onDismiss(toast.id)}
             aria-label="Dismiss notification"
-            className="inline-flex items-center justify-center w-[36px] h-[36px] border-2 border-ink rounded-[6px] bg-paper text-ink hover:bg-yellow hover:text-[#111111] shrink-0"
+            className="inline-flex items-center justify-center w-[44px] h-[44px] border-2 border-ink rounded-[6px] bg-paper text-ink hover:bg-yellow hover:text-[#111111] shrink-0"
           >
             <X className="w-[16px] h-[16px]" aria-hidden="true" />
           </button>

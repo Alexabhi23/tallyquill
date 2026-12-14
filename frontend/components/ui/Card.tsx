@@ -42,7 +42,7 @@ export function Card({
         <div
           aria-hidden="true"
           className={[
-            'absolute -top-[12px] h-[22px] w-[88px] bg-tape border-2 border-ink z-sticky pointer-events-none',
+            'absolute -top-[12px] h-[22px] w-[88px] bg-tape border-2 border-ink z-card pointer-events-none',
             tapePosition,
           ].join(' ')}
         />

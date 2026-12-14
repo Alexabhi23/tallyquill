@@ -71,7 +71,7 @@ export const BlockButton = forwardRef<HTMLButtonElement, BlockButtonProps>(
         {loading ? (
           <span
             aria-hidden="true"
-            className="inline-block w-[16px] h-[16px] border-2 border-current border-t-transparent rounded-full animate-spin"
+            className="inline-block w-[16px] h-[16px] border-2 border-current border-t-transparent rounded-full animate-spin motion-reduce:animate-none"
           />
         ) : null}
         <span>{children}</span>

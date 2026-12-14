@@ -30,8 +30,11 @@ export function SalaryBand({ salary, className = '' }: SalaryBandProps) {
   const currency = salary.currency || 'USD';
   const minVal = salary.min ?? salary.p25 ?? salary.median * 0.7;
   const maxVal = salary.max ?? salary.p75 ?? salary.median * 1.3;
-  const p25 = salary.p25 ?? salary.median * 0.85;
-  const p75 = salary.p75 ?? salary.median * 1.15;
+  const isSinglePoint = minVal >= maxVal;
+  const p25 =
+    salary.p25 ?? (isSinglePoint ? salary.median : salary.median * 0.85);
+  const p75 =
+    salary.p75 ?? (isSinglePoint ? salary.median : salary.median * 1.15);
 
   const span = Math.max(maxVal - minVal, 1);
   const clampPct = (val: number) =>
@@ -39,7 +42,7 @@ export function SalaryBand({ salary, className = '' }: SalaryBandProps) {
 
   const p25Pct = clampPct(p25);
   const p75Pct = Math.max(p25Pct + 6, clampPct(p75));
-  const medianPct = clampPct(salary.median);
+  const medianPct = isSinglePoint ? 50 : clampPct(salary.median);
 
   return (
     <div className={['flex flex-col gap-16', className].join(' ')}>
@@ -73,14 +76,16 @@ export function SalaryBand({ salary, className = '' }: SalaryBandProps) {
           />
 
           {/* Thick middle 50% block (IQR) */}
-          <div
-            aria-label={`Middle 50% range from ${formatCurrencyCompact(p25, currency)} to ${formatCurrencyCompact(p75, currency)}`}
-            style={{
-              left: `${p25Pct}%`,
-              width: `${Math.min(100 - p25Pct, p75Pct - p25Pct)}%`,
-            }}
-            className="absolute h-[22px] bg-blue border-3 border-ink"
-          />
+          {!isSinglePoint ? (
+            <div
+              aria-label={`Middle 50% range from ${formatCurrencyCompact(p25, currency)} to ${formatCurrencyCompact(p75, currency)}`}
+              style={{
+                left: `${p25Pct}%`,
+                width: `${Math.min(100 - p25Pct, p75Pct - p25Pct)}%`,
+              }}
+              className="absolute h-[22px] bg-blue border-3 border-ink"
+            />
+          ) : null}
 
           {/* Bouncing Median Pin */}
           <motion.div
@@ -106,12 +111,10 @@ export function SalaryBand({ salary, className = '' }: SalaryBandProps) {
         </div>
       </div>
 
-      {salary.predicted_excluded !== false ? (
-        <p className="pt-8 border-t-2 border-dashed border-ink text-small text-ink-soft">
-          Predicted salaries excluded from pay disclosure &amp; median
-          calculations.
-        </p>
-      ) : null}
+      <p className="pt-8 border-t-2 border-dashed border-ink text-small text-ink-soft">
+        Predicted salaries excluded from pay disclosure &amp; median
+        calculations.
+      </p>
     </div>
   );
 }

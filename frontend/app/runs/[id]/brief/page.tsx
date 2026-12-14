@@ -44,11 +44,11 @@ function buildFallbackMarkdown(run: RunDetail, brief: BriefData): string {
     `## Summary`,
     brief.summary,
     '',
-    `## Hiring Outlook: ${brief.outlook.label}`,
-    brief.outlook.reason,
+    `## Hiring Outlook: ${brief.outlook?.label ?? 'Competitive'}`,
+    brief.outlook?.reason ?? '',
     '',
     `## Key Insights`,
-    ...brief.insights.map(
+    ...(brief.insights ?? []).map(
       (i) => `- [${i.confidence}, n=${i.n}] ${i.text}`,
     ),
   ];
@@ -100,8 +100,11 @@ export default function BriefPage() {
 
   const brief = detail?.brief ?? liveRun?.brief ?? null;
   const stats = detail?.stats ?? liveRun?.stats ?? null;
-  const runNotes =
-    brief?.run_notes ?? detail?.run_notes ?? liveRun?.runNotes ?? [];
+  const runNotes = brief?.run_notes?.length
+    ? brief.run_notes
+    : detail?.run_notes?.length
+      ? detail.run_notes
+      : liveRun?.runNotes ?? [];
 
   const postingsMap = useMemo(() => {
     const map = new Map<string, PostingEvidence>();
@@ -120,7 +123,7 @@ export default function BriefPage() {
 
   const drawerPostings = useMemo(() => {
     if (!activeInsight) return [];
-    return activeInsight.posting_ids
+    return (activeInsight.posting_ids ?? [])
       .map((id) => postingsMap.get(id))
       .filter((p): p is PostingEvidence => Boolean(p));
   }, [activeInsight, postingsMap]);
@@ -154,13 +157,27 @@ export default function BriefPage() {
         title: 'Exported Markdown',
         message: 'Brief Markdown downloaded.',
       });
-    } catch {
+    } catch (err) {
       if (detail) {
         triggerDownload(
           `tallyquill-brief-${runId.slice(0, 8)}.md`,
           buildFallbackMarkdown(detail, brief),
           'text/markdown',
         );
+        pushToast({
+          tone: 'info',
+          title: 'Exported Markdown',
+          message: 'Generated Markdown locally from loaded brief.',
+        });
+      } else {
+        pushToast({
+          tone: 'error',
+          title: 'Export failed',
+          message:
+            err instanceof Error
+              ? err.message
+              : 'Could not export Markdown brief.',
+        });
       }
     } finally {
       setExportingMd(false);
@@ -185,7 +202,9 @@ export default function BriefPage() {
   };
 
   const salaryData = brief?.salary ?? stats?.salary ?? null;
-  const skillData = brief?.skills ?? stats?.skills ?? [];
+  const skillData = brief?.skills?.length
+    ? brief.skills
+    : stats?.skills ?? [];
 
   return (
     <div className="min-h-screen bg-paper text-ink flex flex-col">
@@ -241,9 +260,9 @@ export default function BriefPage() {
                       detail.request.currency,
                     ]
                       .filter(Boolean)
-                      .map((chipText) => (
+                      .map((chipText, idx) => (
                         <span
-                          key={chipText}
+                          key={`${idx}-${chipText}`}
                           className="inline-flex items-center px-12 py-4 border-2 border-ink rounded-[8px] bg-yellow text-[#111111] font-mono text-[12px] font-bold uppercase"
                         >
                           {chipText}
@@ -311,8 +330,8 @@ export default function BriefPage() {
                     Market Difficulty
                   </h2>
                   <OutlookMeter
-                    label={brief.outlook.label}
-                    reason={brief.outlook.reason}
+                    label={brief.outlook?.label ?? 'Competitive'}
+                    reason={brief.outlook?.reason ?? ''}
                   />
                 </TiltCard>
               </motion.div>
@@ -361,7 +380,7 @@ export default function BriefPage() {
                   </div>
 
                   <div className="flex flex-col">
-                    {brief.insights.map((insight, idx) => (
+                    {(brief.insights ?? []).map((insight, idx) => (
                       <InsightRow
                         key={`${idx}-${insight.text.slice(0, 20)}`}
                         insight={insight}
@@ -392,8 +411,8 @@ export default function BriefPage() {
                         Recommended Title
                       </p>
                       <p className="text-h3 font-bold text-ink">
-                        {brief.recommendations.target_title ||
-                          brief.recommendations.title ||
+                        {brief.recommendations?.target_title ||
+                          brief.recommendations?.title ||
                           detail?.request.role ||
                           '—'}
                       </p>
@@ -404,7 +423,7 @@ export default function BriefPage() {
                         Target Pay Band
                       </p>
                       <p className="font-mono text-h3 font-bold text-ink tabular-nums">
-                        {brief.recommendations.salary_band || 'Market median'}
+                        {brief.recommendations?.salary_band || 'Market median'}
                       </p>
                     </div>
 
@@ -413,9 +432,9 @@ export default function BriefPage() {
                         Must-Have Skills
                       </p>
                       <div className="flex flex-wrap gap-4">
-                        {(brief.recommendations.top_skills || []).map((s) => (
+                        {(brief.recommendations?.top_skills || []).map((s, idx) => (
                           <span
-                            key={s}
+                            key={`${idx}-${s}`}
                             className="px-8 py-[2px] border-2 border-ink bg-card font-mono text-[12px]"
                           >
                             {s}
@@ -425,7 +444,7 @@ export default function BriefPage() {
                     </div>
                   </div>
 
-                  {brief.recommendations.jd_opener ? (
+                  {brief.recommendations?.jd_opener ? (
                     <div className="p-16 border-3 border-ink bg-paper flex flex-col gap-12">
                       <div className="flex flex-wrap items-center justify-between gap-12">
                         <span className="text-label uppercase text-ink-soft">
@@ -435,7 +454,7 @@ export default function BriefPage() {
                           variant="secondary"
                           onClick={() =>
                             handleCopyJdOpener(
-                              brief.recommendations.jd_opener || '',
+                              brief.recommendations?.jd_opener || '',
                             )
                           }
                           className="min-h-[44px] px-16 py-8"
@@ -469,7 +488,9 @@ export default function BriefPage() {
         onClose={() => setActiveInsight(null)}
         title={
           activeInsight
-            ? `Evidence (n = ${activeInsight.n})`
+            ? `Evidence (${drawerPostings.length} of ${
+                activeInsight.posting_ids?.length || activeInsight.n
+              } postings)`
             : 'Supporting Postings'
         }
         postings={drawerPostings}

@@ -14,6 +14,15 @@ export interface EvidenceDrawerProps {
   postings: PostingEvidence[];
 }
 
+const FOCUSABLE_SELECTOR =
+  'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+
+function getSafeHref(raw?: string): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  return /^https?:\/\//i.test(trimmed) ? trimmed : null;
+}
+
 export function EvidenceDrawer({
   open,
   onClose,
@@ -29,9 +38,8 @@ export function EvidenceDrawer({
     if (open) {
       previousFocusRef.current = document.activeElement as HTMLElement | null;
       const timer = window.setTimeout(() => {
-        const focusables = drawerRef.current?.querySelectorAll<HTMLElement>(
-          'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
-        );
+        const focusables =
+          drawerRef.current?.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR);
         focusables?.[0]?.focus();
       }, 20);
       document.body.style.overflow = 'hidden';
@@ -52,41 +60,50 @@ export function EvidenceDrawer({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
+        e.stopPropagation();
         onClose();
         return;
       }
 
       if (e.key === 'Tab' && drawerRef.current) {
-        const focusables = drawerRef.current.querySelectorAll<HTMLElement>(
-          'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
-        );
+        const focusables =
+          drawerRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR);
         if (focusables.length === 0) return;
 
         const first = focusables[0];
         const last = focusables[focusables.length - 1];
+        const activeEl = document.activeElement as HTMLElement | null;
 
-        if (e.shiftKey && document.activeElement === first) {
+        if (!activeEl || !drawerRef.current.contains(activeEl)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
+          return;
+        }
+
+        if (e.shiftKey && activeEl === first) {
           e.preventDefault();
           last.focus();
-        } else if (!e.shiftKey && document.activeElement === last) {
+        } else if (!e.shiftKey && activeEl === last) {
           e.preventDefault();
           first.focus();
         }
       }
     };
 
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
   }, [open, onClose]);
 
   const formatPostingSalary = (p: PostingEvidence) => {
     if (p.salary_display) return p.salary_display;
     const curr = p.salary_currency || 'USD';
-    if (p.salary_min && p.salary_max) {
+    const hasMin = p.salary_min !== null && p.salary_min !== undefined;
+    const hasMax = p.salary_max !== null && p.salary_max !== undefined;
+    if (hasMin && hasMax) {
       return `${formatCurrencyCompact(p.salary_min, curr)} – ${formatCurrencyCompact(p.salary_max, curr)}`;
     }
-    if (p.salary_min) return `${formatCurrencyCompact(p.salary_min, curr)}+`;
-    if (p.salary_max) return `Up to ${formatCurrencyCompact(p.salary_max, curr)}`;
+    if (hasMin) return `${formatCurrencyCompact(p.salary_min, curr)}+`;
+    if (hasMax) return `Up to ${formatCurrencyCompact(p.salary_max, curr)}`;
     return 'Undisclosed';
   };
 
@@ -145,7 +162,7 @@ export function EvidenceDrawer({
                 </div>
               ) : (
                 postings.map((posting) => {
-                  const href = posting.redirect_url || posting.url;
+                  const href = getSafeHref(posting.redirect_url || posting.url);
                   const dateText = posting.date || posting.created;
                   const isPredicted =
                     posting.salary_is_predicted === '1' ||
@@ -192,7 +209,7 @@ export function EvidenceDrawer({
                             href={href}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-4 min-h-[44px] px-8 font-sans text-small font-bold text-blue underline"
+                            className="inline-flex items-center gap-4 min-h-[44px] px-8 font-sans text-small font-bold text-blue-text underline"
                           >
                             <span>Posting</span>
                             <ExternalLink

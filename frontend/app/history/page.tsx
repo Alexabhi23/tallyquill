@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, Plus } from 'lucide-react';
@@ -31,27 +31,24 @@ export default function HistoryPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    listRuns()
-      .then((res) => {
-        if (active) setRuns(res.runs || []);
-      })
-      .catch((err) => {
-        if (active) {
-          setError(
-            err instanceof Error ? err.message : 'Could not load past runs.',
-          );
-        }
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
+  const loadRuns = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await listRuns();
+      setRuns(res.runs || []);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Could not load past runs.',
+      );
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    void loadRuns();
+  }, [loadRuns]);
 
   return (
     <div className="min-h-screen bg-paper text-ink flex flex-col">
@@ -85,8 +82,8 @@ export default function HistoryPage() {
         ) : error ? (
           <EmptyState
             message={`Unable to load run history (${error}).`}
-            actionLabel="Start New Run"
-            onAction={() => router.push('/')}
+            actionLabel="Retry"
+            onAction={() => void loadRuns()}
           />
         ) : runs.length === 0 ? (
           <EmptyState
@@ -122,21 +119,22 @@ export default function HistoryPage() {
                         {run.outlook_label || run.status}
                       </span>
                       <span className="font-mono text-[12px] text-ink-soft tabular-nums">
-                        {run.created_at.slice(0, 10)}
+                        {run.created_at?.slice(0, 10) ?? '—'}
                       </span>
                     </div>
 
                     <div className="flex flex-col gap-4">
                       <h2 className="text-h3 font-bold text-ink">
-                        {run.request.role}
+                        {run.request?.role ?? 'Untitled Role'}
                       </h2>
                       <p className="text-small text-ink-soft">
-                        {run.request.location} · {run.request.seniority} ·{' '}
-                        {run.request.currency}
+                        {run.request?.location || '—'} ·{' '}
+                        {run.request?.seniority || '—'} ·{' '}
+                        {run.request?.currency || '—'}
                       </p>
                     </div>
 
-                    <div className="mt-auto pt-12 border-t-2 border-dashed border-ink flex items-center justify-between font-mono text-[12px] font-bold text-blue">
+                    <div className="mt-auto pt-12 border-t-2 border-dashed border-ink flex items-center justify-between font-mono text-[12px] font-bold text-blue-text">
                       <span>
                         {run.status === 'completed'
                           ? 'Open Brief'

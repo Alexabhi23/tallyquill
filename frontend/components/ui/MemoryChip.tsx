@@ -24,6 +24,7 @@ export function MemoryChip({
   const [draft, setDraft] = useState(value);
   const [saving, setSaving] = useState(false);
   const inputRef = useRef<HTMLInputElement | HTMLSelectElement | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setDraft(value);
@@ -34,6 +35,43 @@ export function MemoryChip({
       inputRef.current?.focus();
     }
   }, [editing]);
+
+  const cancel = () => {
+    setDraft(value);
+    setEditing(false);
+  };
+
+  useEffect(() => {
+    if (!editing) return;
+
+    const handlePointerDown = (e: MouseEvent | TouchEvent) => {
+      if (saving) return;
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(e.target as Node)
+      ) {
+        setDraft(value);
+        setEditing(false);
+      }
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !saving) {
+        e.preventDefault();
+        setDraft(value);
+        setEditing(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('touchstart', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('touchstart', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [editing, saving, value]);
 
   const commit = async () => {
     const trimmed = draft.trim();
@@ -50,26 +88,27 @@ export function MemoryChip({
     }
   };
 
-  const cancel = () => {
-    setDraft(value);
-    setEditing(false);
-  };
+  const selectOptions =
+    options && value && !options.includes(value)
+      ? [value, ...options]
+      : options;
 
   if (editing) {
     return (
       <div
+        ref={containerRef}
         className={[
-          'inline-flex items-center gap-8 min-h-[44px] px-12 py-4',
+          'inline-flex flex-wrap items-center gap-8 min-h-[44px] px-12 py-4',
           'border-2 border-ink rounded-[8px] bg-card shadow-sm',
           className,
         ].join(' ')}
       >
-        <Pin className="w-[14px] h-[14px] text-blue shrink-0" aria-hidden="true" />
+        <Pin className="w-[14px] h-[14px] text-blue-text shrink-0" aria-hidden="true" />
         <span className="font-mono text-[12px] uppercase text-ink-soft">
           {label}:
         </span>
 
-        {options && options.length > 0 ? (
+        {selectOptions && selectOptions.length > 0 ? (
           <select
             ref={inputRef as React.RefObject<HTMLSelectElement>}
             aria-label={`Edit ${label}`}
@@ -85,9 +124,9 @@ export function MemoryChip({
                 cancel();
               }
             }}
-            className="min-h-[32px] px-8 bg-paper text-ink border-2 border-ink rounded-[4px] font-mono text-[13px]"
+            className="min-h-[44px] px-8 bg-paper text-ink border-2 border-ink rounded-[4px] font-mono text-[13px]"
           >
-            {options.map((opt) => (
+            {selectOptions.map((opt) => (
               <option key={opt} value={opt}>
                 {opt}
               </option>
@@ -111,7 +150,7 @@ export function MemoryChip({
                 cancel();
               }
             }}
-            className="w-[140px] min-h-[32px] px-8 bg-paper text-ink border-2 border-ink rounded-[4px] font-mono text-[13px]"
+            className="w-[140px] min-h-[44px] px-8 bg-paper text-ink border-2 border-ink rounded-[4px] font-mono text-[13px]"
           />
         )}
 
@@ -120,18 +159,18 @@ export function MemoryChip({
           onClick={() => void commit()}
           disabled={saving}
           aria-label={`Save ${label}`}
-          className="inline-flex items-center justify-center w-[32px] h-[32px] border-2 border-ink rounded-[4px] bg-green text-[#111111]"
+          className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] border-2 border-ink rounded-[4px] bg-green text-[#111111]"
         >
-          <Check className="w-[14px] h-[14px]" aria-hidden="true" />
+          <Check className="w-[16px] h-[16px]" aria-hidden="true" />
         </button>
         <button
           type="button"
           onClick={cancel}
           disabled={saving}
           aria-label={`Cancel editing ${label}`}
-          className="inline-flex items-center justify-center w-[32px] h-[32px] border-2 border-ink rounded-[4px] bg-paper text-ink"
+          className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] border-2 border-ink rounded-[4px] bg-paper text-ink"
         >
-          <X className="w-[14px] h-[14px]" aria-hidden="true" />
+          <X className="w-[16px] h-[16px]" aria-hidden="true" />
         </button>
       </div>
     );

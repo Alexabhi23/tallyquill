@@ -61,7 +61,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
         <p
           id={errorId}
           role="alert"
-          className="text-small font-medium text-red"
+          className="text-small font-medium text-red-text"
         >
           {error}
         </p>
@@ -121,7 +121,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
           <p
             id={errorId}
             role="alert"
-            className="text-small font-medium text-red"
+            className="text-small font-medium text-red-text"
           >
             {error}
           </p>

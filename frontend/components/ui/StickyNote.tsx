@@ -65,7 +65,6 @@ export function StickyNote({
                 key={item}
                 selected={isSelected}
                 onClick={() => onChange(item)}
-                className={isSelected ? 'bg-card text-ink' : ''}
               >
                 {item}
               </Chip>

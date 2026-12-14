@@ -34,7 +34,7 @@ export function ConfidenceStamp({
           'inline-flex items-center justify-center px-12 py-4 rounded-full',
           'border-3 border-ink font-mono text-[12px] font-medium uppercase tracking-[0.08em]',
           'shadow-sm select-none whitespace-nowrap',
-          CONFIDENCE_STYLES[confidence],
+          CONFIDENCE_STYLES[confidence] ?? CONFIDENCE_STYLES.Low,
         ].join(' ')}
       >
         {confidence}
