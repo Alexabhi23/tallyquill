@@ -201,8 +201,8 @@ def dedupe_postings(postings: list[dict[str, Any]]) -> list[dict[str, Any]]:
     seen_keys: set[tuple[str, str, str]] = set()
     unique: list[dict[str, Any]] = []
 
-    for posting in postings:
-        pid = str(posting.get("id") or "").strip()
+    for idx, posting in enumerate(postings):
+        pid = str(posting.get("id") or "").strip() or f"anon-{idx}"
         if pid and pid in seen_ids:
             continue
 
@@ -268,7 +268,7 @@ def filter_relevant_postings(
         return kept
 
     positive = [p for score, p in sorted(scored, key=lambda x: x[0], reverse=True) if score > 0]
-    return positive if positive else postings
+    return positive
 
 
 def annualize_salary(
@@ -394,7 +394,12 @@ def compute_outlook(stats: dict[str, Any]) -> dict[str, Any]:
     volume_factor = min(1.0, total_count / 40.0)
     employer_factor = max(0.0, 1.0 - min(1.0, top3_share))
     disclosure_factor = min(1.0, disclosure_pct / 60.0)
-    freshness_factor = max(0.0, min(1.0, fresh_14d_pct / 100.0))
+    # Use a neutral 0.5 freshness score when no posting timestamps parsed (parsed_dates == 0)
+    parsed_dates = stats.get("parsed_dates")
+    if parsed_dates is not None and int(parsed_dates) == 0:
+        freshness_factor = 0.5
+    else:
+        freshness_factor = max(0.0, min(1.0, fresh_14d_pct / 100.0))
 
     if median and q25 is not None and q75 is not None and float(median) > 0:
         iqr_ratio = max(0.0, (float(q75) - float(q25)) / float(median))
@@ -486,8 +491,8 @@ def compute_stats(
     parsed_dates = 0
     fresh_14d = 0
 
-    for posting in postings:
-        pid = str(posting.get("id") or "").strip()
+    for idx, posting in enumerate(postings):
+        pid = str(posting.get("id") or "").strip() or f"anon-{idx}"
         src_cur = str(posting.get("source_currency") or target_currency).strip().upper()
         seen_currencies.add(src_cur)
 
@@ -594,7 +599,7 @@ def compute_stats(
     sorted_employers = sorted(employer_counts.items(), key=lambda x: x[1], reverse=True)
     top3_total = sum(cnt for _, cnt in sorted_employers[:3])
     top3_employer_share = round(top3_total / total_count, 3) if total_count else 0.0
-    fresh_14d_pct = round((fresh_14d / parsed_dates) * 100.0, 1) if parsed_dates else 50.0
+    fresh_14d_pct = round((fresh_14d / parsed_dates) * 100.0, 1) if parsed_dates else 0.0
 
     computed = {
         "salary": salary_stats,
@@ -604,6 +609,7 @@ def compute_stats(
         "top3_employer_share": top3_employer_share,
         "top_employers": [{"company": c, "count": n} for c, n in sorted_employers[:5]],
         "fresh_14d_pct": fresh_14d_pct,
+        "parsed_dates": parsed_dates,
         "remote_counts": remote_counts,
         "seniority_counts": seniority_counts,
         "served_from_cache": served_from_cache,
@@ -615,8 +621,13 @@ def compute_stats(
 def _format_money(value: float | None, currency: str) -> str:
     if value is None:
         return "N/A"
+    cur = (currency or "USD").strip().upper()
+    if cur == "INR" and abs(value) >= 100_000:
+        lakhs = value / 100_000.0
+        formatted = f"{lakhs:.2f}".rstrip("0").rstrip(".")
+        return f"₹{formatted}L"
     symbol_map = {"USD": "$", "INR": "₹", "GBP": "£", "EUR": "€", "CAD": "C$", "AUD": "A$", "SGD": "S$"}
-    sym = symbol_map.get(currency, f"{currency} ")
+    sym = symbol_map.get(cur, f"{cur} ")
     return f"{sym}{value:,.0f}"
 
 
@@ -639,12 +650,10 @@ def assemble_brief(
         factors=outlook_raw.get("factors", {}),
     )
 
-    valid_ids = {str(p.get("id") or "") for p in postings if p.get("id")}
+    valid_ids = {str(p.get("id") or "").strip() for p in postings if p.get("id")}
     insights: list[Insight] = []
     for item in draft.insight_drafts:
-        filtered_ids = [pid for pid in item.posting_ids if pid in valid_ids]
-        if not filtered_ids and item.posting_ids:
-            filtered_ids = list(dict.fromkeys(item.posting_ids))
+        filtered_ids = list(dict.fromkeys(pid for pid in item.posting_ids if pid in valid_ids))
         n = len(filtered_ids)
         conf = compute_confidence(n, item.agreement_pct, served_from_cache=served_from_cache)
         insights.append(
@@ -705,10 +714,14 @@ def assemble_brief(
     )
 
 
+_STANDARD_PROSE_CONSTANTS = {14.0, 25.0, 30.0, 60.0, 75.0, 90.0}
+
+
 def _known_numbers_from_stats(stats: dict[str, Any]) -> set[float]:
     sal = stats.get("salary", {})
+    total_count = int(stats.get("total_count", sal.get("total_count", 0)) or 0)
     known: set[float] = {
-        float(stats.get("total_count", 0)),
+        float(total_count),
         float(stats.get("unique_employers", 0)),
         float(stats.get("fresh_14d_pct", 0)),
         float(sal.get("disclosed_count", 0)),
@@ -716,6 +729,15 @@ def _known_numbers_from_stats(stats: dict[str, Any]) -> set[float]:
         float(sal.get("disclosure_pct", 0)),
         float(sal.get("predicted_excluded_count", 0)),
     }
+    top3_share = stats.get("top3_employer_share")
+    if top3_share is not None:
+        known.add(float(top3_share))
+        known.add(round(float(top3_share) * 100.0, 1))
+    for emp in stats.get("top_employers", []):
+        cnt = float(emp.get("count", 0))
+        known.add(cnt)
+        if total_count:
+            known.add(round((cnt / total_count) * 100.0, 1))
     for key in ("min", "q25", "median", "q75", "max"):
         val = sal.get(key)
         if val is not None:
@@ -723,13 +745,20 @@ def _known_numbers_from_stats(stats: dict[str, Any]) -> set[float]:
             known.add(fval)
             known.add(round(fval / 1000.0, 1))
             known.add(round(fval / 100000.0, 2))
+            known.add(round(fval / 1000000.0, 2))
     for skill in stats.get("skills", []):
         known.add(float(skill.get("count", 0)))
         known.add(float(skill.get("share_pct", 0)))
     for v in stats.get("remote_counts", {}).values():
-        known.add(float(v))
+        fv = float(v)
+        known.add(fv)
+        if total_count:
+            known.add(round((fv / total_count) * 100.0, 1))
     for v in stats.get("seniority_counts", {}).values():
-        known.add(float(v))
+        fv = float(v)
+        known.add(fv)
+        if total_count:
+            known.add(round((fv / total_count) * 100.0, 1))
     outlook = stats.get("outlook", {})
     if outlook.get("score") is not None:
         known.add(float(outlook["score"]))
@@ -740,10 +769,40 @@ def _known_numbers_from_stats(stats: dict[str, Any]) -> set[float]:
 
 def _matches_known(num: float, known: set[float]) -> bool:
     for k in known:
-        tol = max(1.0, abs(k) * 0.02)
+        if abs(k) <= 20 and float(k).is_integer():
+            tol = 0.15
+        elif abs(k) < 1.0:
+            tol = 0.05
+        else:
+            tol = max(1.0, abs(k) * 0.02)
         if abs(num - k) <= tol:
             return True
     return False
+
+
+def _parse_prose_number(raw: str) -> float | None:
+    text = raw.strip()
+    lower = text.lower()
+    multiplier = 1.0
+    if lower.endswith(("lakhs", "lakh")):
+        multiplier = 100_000.0
+        text = re.sub(r"(?i)\s*lakhs?$", "", text)
+    elif lower.endswith("l"):
+        multiplier = 100_000.0
+        text = text[:-1]
+    elif lower.endswith("m"):
+        multiplier = 1_000_000.0
+        text = text[:-1]
+    elif lower.endswith("k"):
+        multiplier = 1_000.0
+        text = text[:-1]
+    cleaned = re.sub(r"[^0-9.]", "", text)
+    if not cleaned:
+        return None
+    try:
+        return float(cleaned) * multiplier
+    except ValueError:
+        return None
 
 
 def verify_brief_numbers(brief: Brief, stats: dict[str, Any]) -> list[str]:
@@ -797,30 +856,45 @@ def verify_brief_numbers(brief: Brief, stats: dict[str, Any]) -> list[str]:
         )
 
     served_from_cache = bool(stats.get("served_from_cache", False))
+    evidence_ids = {str(ev.get("id") or "").strip() for ev in brief.evidence if ev.get("id")}
     for idx, insight in enumerate(brief.insights):
         if insight.n != len(insight.posting_ids):
             issues.append(
                 f"insight[{idx}].n ({insight.n}) != len(posting_ids) ({len(insight.posting_ids)})"
             )
+        if evidence_ids:
+            missing_ids = [pid for pid in insight.posting_ids if pid not in evidence_ids]
+            if missing_ids:
+                issues.append(
+                    f"insight[{idx}] cites unknown posting_ids not in evidence: {missing_ids[:5]}"
+                )
         if insight.n < 10 and insight.confidence != "Low":
             issues.append(f"insight[{idx}] has n={insight.n} (<10) so confidence must be Low")
-        elif 10 <= insight.n <= 29 and insight.confidence == "High":
+        if insight.confidence == "High" and insight.n < 30:
             issues.append(f"insight[{idx}] has n={insight.n} (<30) so confidence cannot be High")
         if served_from_cache and insight.confidence == "High":
             issues.append(f"insight[{idx}] cannot have High confidence when served from cache")
 
     known = _known_numbers_from_stats(stats)
     metric_pattern = re.compile(
-        r"(?:[$₹£€]\s?\d[\d,]*(?:\.\d+)?|\b\d+(?:\.\d+)?%|\b\d{2,}(?:,\d{3})*(?:\.\d+)?\b)"
+        r"(?:[$₹£€]\s?\d[\d,]*(?:\.\d+)?(?:\s?(?:[kKmMlL]|lakhs?)\b)?|\b\d+(?:\.\d+)?%|\b\d[\d,]*(?:\.\d+)?(?:\s?(?:[kKmMlL]|lakhs?)\b|\b))"
     )
-    prose_blocks = [brief.summary, *[ins.text for ins in brief.insights]]
+    prose_blocks = [
+        brief.summary,
+        brief.outlook.reason,
+        brief.recommendations.target_band,
+        *[ins.text for ins in brief.insights],
+    ]
     for block in prose_blocks:
         for match in metric_pattern.findall(block):
-            cleaned = re.sub(r"[^0-9.]", "", match)
-            if not cleaned:
+            val = _parse_prose_number(match)
+            if val is None:
                 continue
-            val = float(cleaned)
-            if 2020 <= val <= 2035 and "%" not in match and not any(c in match for c in "$₹£€"):
+            has_currency = any(c in match for c in "$₹£€")
+            has_pct = "%" in match
+            if 2020 <= val <= 2035 and not has_pct and not has_currency:
+                continue
+            if val in _STANDARD_PROSE_CONSTANTS and not has_pct and not has_currency:
                 continue
             if not _matches_known(val, known):
                 issues.append(f"Unverified number '{match}' in brief text")
@@ -881,5 +955,16 @@ def render_brief_markdown(brief: Brief, request: dict[str, Any]) -> str:
     )
     for note in brief.run_notes:
         lines.append(f"- {note}")
+
+    if brief.evidence:
+        lines.extend(["", "## Evidence Citations"])
+        for ev in brief.evidence[:5]:
+            title = str(ev.get("title") or "Untitled role").strip()
+            company = str(ev.get("company") or "Unknown company").strip()
+            url = str(ev.get("redirect_url") or "").strip()
+            if url:
+                lines.append(f"- **{title}** — {company} ([link]({url}))")
+            else:
+                lines.append(f"- **{title}** — {company}")
 
     return "\n".join(lines) + "\n"

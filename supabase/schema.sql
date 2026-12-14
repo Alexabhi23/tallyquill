@@ -38,6 +38,7 @@ create table if not exists public.user_prefs (
 );
 
 -- 4. postings_cache: fallback cache for Adzuna API failures
+-- User-scoped writes prefix key with "{user_id}:" to prevent cross-user RLS collisions.
 create table if not exists public.postings_cache (
   key text primary key,
   user_id uuid references auth.users(id) on delete cascade,
@@ -46,6 +47,7 @@ create table if not exists public.postings_cache (
 );
 
 create index if not exists idx_postings_cache_fetched on public.postings_cache (fetched_at desc);
+create index if not exists idx_postings_cache_user_fetched on public.postings_cache (user_id, fetched_at desc);
 
 -- Enable Row Level Security on all tables
 alter table public.runs enable row level security;

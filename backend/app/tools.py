@@ -8,20 +8,31 @@ from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponen
 from app.analytics import convert_currency, fx_rate
 from app.config import get_settings
 from app.db import (
+    is_configured,
     sqlite_cache_get,
     sqlite_cache_set,
     supabase_cache_get,
     supabase_cache_set,
 )
 
-# Specific US terms checked before short country tokens (e.g. "indiana" before "in", "austin" before "au")
+# Full country names and unambiguous country tokens checked first so e.g. "Remote in UK"
+# matches "uk" -> "gb" rather than treating preposition "in" as India.
+_COUNTRY_FULL_KEYWORDS: list[tuple[str, tuple[str, ...]]] = [
+    ("us", ("united states", "united states of america", "usa")),
+    ("in", ("india",)),
+    ("gb", ("united kingdom", "uk", "great britain", "england", "scotland", "wales")),
+    ("ca", ("canada",)),
+    ("au", ("australia",)),
+    ("de", ("germany", "deutschland")),
+    ("sg", ("singapore",)),
+]
+
+# City / state / region keywords checked before short 2-letter codes ("indiana" before "in", "austin" before "au").
 _COUNTRY_KEYWORDS: list[tuple[str, tuple[str, ...]]] = [
     (
         "us",
         (
-            "united states",
-            "usa",
-            "us",
+            "indiana",
             "texas",
             "austin",
             "new york",
@@ -35,13 +46,11 @@ _COUNTRY_KEYWORDS: list[tuple[str, tuple[str, ...]]] = [
             "los angeles",
             "denver",
             "atlanta",
-            "indiana",
         ),
     ),
     (
         "in",
         (
-            "india",
             "bengaluru",
             "bangalore",
             "mumbai",
@@ -54,29 +63,25 @@ _COUNTRY_KEYWORDS: list[tuple[str, tuple[str, ...]]] = [
             "gurgaon",
             "gurugram",
             "noida",
-            "in",
         ),
     ),
     (
         "gb",
         (
-            "uk",
-            "united kingdom",
             "london",
             "manchester",
             "birmingham",
             "edinburgh",
             "bristol",
-            "england",
-            "scotland",
-            "gb",
         ),
     ),
-    ("ca", ("canada", "toronto", "vancouver", "montreal", "ottawa", "calgary")),
-    ("au", ("australia", "sydney", "melbourne", "brisbane", "perth")),
-    ("de", ("germany", "berlin", "munich", "hamburg", "frankfurt")),
+    ("ca", ("toronto", "vancouver", "montreal", "ottawa", "calgary")),
+    ("au", ("sydney", "melbourne", "brisbane", "perth")),
+    ("de", ("berlin", "munich", "hamburg", "frankfurt")),
     ("sg", ("singapore",)),
 ]
+
+_VALID_ADZUNA_COUNTRIES = {"us", "in", "gb", "ca", "au", "de", "sg"}
 
 _COUNTRY_CURRENCY: dict[str, str] = {
     "in": "INR",
@@ -91,14 +96,40 @@ _COUNTRY_CURRENCY: dict[str, str] = {
 
 def country_from_location(location: str) -> str:
     """Infer Adzuna two-letter country code from a free-text location string."""
-    text = (location or "").strip().lower()
-    if not text:
+    low = (location or "").strip().lower()
+    if not low:
         return "us"
+
+    for code, keywords in _COUNTRY_FULL_KEYWORDS:
+        for kw in keywords:
+            if re.search(rf"\b{re.escape(kw)}\b", low):
+                return code
+
     for code, keywords in _COUNTRY_KEYWORDS:
         for kw in keywords:
-            if re.search(rf"\b{re.escape(kw)}\b", text):
+            if re.search(rf"\b{re.escape(kw)}\b", low):
                 return code
+
+    if re.search(r"\bus\b", low):
+        return "us"
+    if re.search(r"\bgb\b", low):
+        return "gb"
+    # Only treat "in" as India when used as an explicit country suffix (", in" or standalone "in")
+    if re.search(r"(?:,\s*in$|^in$)", low):
+        return "in"
+
     return "us"
+
+
+def normalize_adzuna_country(country: str, location: str = "") -> str:
+    """Normalize and validate an Adzuna country code, falling back to location inference."""
+    code = (country or "").strip().lower()
+    if code == "uk":
+        code = "gb"
+    if code in _VALID_ADZUNA_COUNTRIES:
+        return code
+    inferred = country_from_location(location)
+    return inferred if inferred in _VALID_ADZUNA_COUNTRIES else "us"
 
 
 def currency_for_country(country: str) -> str:
@@ -122,11 +153,7 @@ def _is_retryable_error(exc: BaseException) -> bool:
 
 def _credentials_configured() -> bool:
     settings = get_settings()
-    app_id = (settings.ADZUNA_APP_ID or "").strip()
-    app_key = (settings.ADZUNA_APP_KEY or "").strip()
-    if not app_id or not app_key:
-        return False
-    return "your-adzuna" not in app_id and "your-adzuna" not in app_key
+    return is_configured(settings.ADZUNA_APP_ID) and is_configured(settings.ADZUNA_APP_KEY)
 
 
 def _normalize_adzuna_result(item: dict[str, Any], country: str) -> dict[str, Any]:
@@ -209,7 +236,8 @@ def fetch_from_cache(
     cached = sqlite_cache_get(cache_key)
     if cached and isinstance(cached.get("postings"), list):
         return cached
-    sb_cached = supabase_cache_get(cache_key, token=token)
+    sb_key = f"{user_id}:{cache_key}" if user_id else cache_key
+    sb_cached = supabase_cache_get(sb_key, token=token)
     if sb_cached and isinstance(sb_cached.get("postings"), list):
         return sb_cached
     return None
@@ -225,9 +253,10 @@ def fetch_with_cache_fallback(
     token: str | None = None,
 ) -> dict[str, Any]:
     """Fetch postings from Adzuna with retry, writing cache on success and reading cache on failure."""
-    country_code = (country or country_from_location(where) or "us").strip().lower()
+    country_code = normalize_adzuna_country(country, where)
     page_count = max(1, min(int(pages), 10))
     key = _cache_key(what, where, country_code, max_days_old, page_count)
+    sb_key = f"{user_id}:{key}" if user_id else key
 
     try:
         if not _credentials_configured():
@@ -235,8 +264,16 @@ def fetch_with_cache_fallback(
 
         postings: list[dict[str, Any]] = []
         total_available = 0
+        partial_warning: str | None = None
         for page in range(1, page_count + 1):
-            data = _fetch_adzuna_page(what, where, country_code, page, max_days_old)
+            try:
+                data = _fetch_adzuna_page(what, where, country_code, page, max_days_old)
+            except Exception as page_exc:
+                if page == 1 or not postings:
+                    raise
+                partial_warning = f"partial fetch: page {page} failed ({page_exc})"
+                break
+
             if page == 1:
                 total_available = int(data.get("count") or 0)
             results = data.get("results") or []
@@ -247,13 +284,17 @@ def fetch_with_cache_fallback(
 
         payload = {"postings": postings, "total_available": total_available}
         sqlite_cache_set(key, payload)
-        supabase_cache_set(key, payload, user_id=user_id, token=token)
-        return {
+        supabase_cache_set(sb_key, payload, user_id=user_id, token=token)
+        result: dict[str, Any] = {
             "postings": postings,
             "total_available": total_available,
             "from_cache": False,
             "cache_key": key,
         }
+        if partial_warning:
+            result["warning"] = partial_warning
+            result["error"] = partial_warning
+        return result
     except Exception as exc:
         cached = fetch_from_cache(key, user_id=user_id, token=token)
         if cached:
@@ -317,7 +358,7 @@ def _fetch_adzuna_endpoint(endpoint: str, country: str, params: dict[str, Any]) 
 @tool
 def adzuna_histogram(what: str, where: str = "", country: str = "us") -> dict[str, Any]:
     """Fetch salary distribution histogram from Adzuna for a role and location."""
-    country_code = (country or country_from_location(where) or "us").strip().lower()
+    country_code = normalize_adzuna_country(country, where)
     if not _credentials_configured():
         return {"histogram": {}, "error": "Adzuna credentials not configured"}
     params: dict[str, Any] = {"what": what}
@@ -335,7 +376,7 @@ def adzuna_history(
     what: str, where: str = "", country: str = "us", months: int = 6
 ) -> dict[str, Any]:
     """Fetch historical monthly salary trends from Adzuna."""
-    country_code = (country or country_from_location(where) or "us").strip().lower()
+    country_code = normalize_adzuna_country(country, where)
     if not _credentials_configured():
         return {"month": {}, "error": "Adzuna credentials not configured"}
     params: dict[str, Any] = {"what": what, "months": months}

@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 import json
+import logging
 import sqlite3
 from pathlib import Path
 from typing import Any
@@ -11,6 +12,8 @@ import requests
 
 from app.config import get_settings
 
+logger = logging.getLogger(__name__)
+
 
 class AuthUser(BaseModel):
     user_id: str
@@ -18,13 +21,19 @@ class AuthUser(BaseModel):
     token: str
 
 
-def _is_configured(value: str) -> bool:
+def is_configured(value: str | None) -> bool:
     """Return True if a config value is populated and not a template placeholder."""
     cleaned = (value or "").strip()
     if not cleaned:
         return False
-    placeholders = ("[YOUR-", "your-supabase", "your-gemini", "your-openai", "your-adzuna")
-    return not any(p in cleaned for p in placeholders)
+    lowered = cleaned.lower()
+    if lowered.startswith("your-"):
+        return False
+    placeholders = ("[your-", "your-supabase", "your-gemini", "your-openai", "your-adzuna")
+    return not any(p in lowered for p in placeholders)
+
+
+_is_configured = is_configured
 
 
 def _supabase_configured() -> bool:
@@ -41,13 +50,15 @@ def _utc_now_iso() -> str:
 
 def _rest_headers(token: str | None = None, prefer: str | None = None) -> dict[str, str]:
     settings = get_settings()
-    if token and _is_configured(settings.SUPABASE_ANON_KEY):
+    if token:
+        if not is_configured(settings.SUPABASE_ANON_KEY):
+            raise RuntimeError("SUPABASE_ANON_KEY must be configured when using a user token")
         headers = {
             "Authorization": f"Bearer {token}",
             "apikey": settings.SUPABASE_ANON_KEY,
             "Content-Type": "application/json",
         }
-    elif _is_configured(settings.SUPABASE_SERVICE_ROLE_KEY):
+    elif is_configured(settings.SUPABASE_SERVICE_ROLE_KEY):
         headers = {
             "Authorization": f"Bearer {settings.SUPABASE_SERVICE_ROLE_KEY}",
             "apikey": settings.SUPABASE_SERVICE_ROLE_KEY,
@@ -79,8 +90,8 @@ def get_current_user(authorization: str | None = Header(default=None)) -> AuthUs
 
     settings = get_settings()
 
-    # Try local HS256 verification when JWT secret is available
-    if _is_configured(settings.SUPABASE_JWT_SECRET):
+    # Try local HS* verification when JWT secret is available
+    if is_configured(settings.SUPABASE_JWT_SECRET):
         try:
             header = jwt.get_unverified_header(token)
             alg = str(header.get("alg", "HS256")).upper()
@@ -88,12 +99,13 @@ def get_current_user(authorization: str | None = Header(default=None)) -> AuthUs
                 payload = jwt.decode(
                     token,
                     settings.SUPABASE_JWT_SECRET,
-                    algorithms=["HS256"],
+                    algorithms=["HS256", "HS384", "HS512"],
                     options={"verify_aud": False},
                 )
                 sub = payload.get("sub")
-                if sub:
-                    return AuthUser(user_id=str(sub), email=payload.get("email"), token=token)
+                if not sub:
+                    raise HTTPException(status_code=401, detail="Token missing subject")
+                return AuthUser(user_id=str(sub), email=payload.get("email"), token=token)
         except jwt.ExpiredSignatureError as exc:
             raise HTTPException(status_code=401, detail="Token expired") from exc
         except jwt.InvalidTokenError:
@@ -101,7 +113,7 @@ def get_current_user(authorization: str | None = Header(default=None)) -> AuthUs
             pass
 
     # Fallback: verify via Supabase Auth API (handles ES256/RS256 tokens)
-    if _is_configured(settings.SUPABASE_URL) and _is_configured(settings.SUPABASE_ANON_KEY):
+    if is_configured(settings.SUPABASE_URL) and is_configured(settings.SUPABASE_ANON_KEY):
         try:
             resp = requests.get(
                 f"{settings.SUPABASE_URL.rstrip('/')}/auth/v1/user",
@@ -111,13 +123,16 @@ def get_current_user(authorization: str | None = Header(default=None)) -> AuthUs
                 },
                 timeout=10,
             )
-            if resp.status_code == 200:
-                data = resp.json()
-                user_id = data.get("id")
-                if user_id:
-                    return AuthUser(user_id=str(user_id), email=data.get("email"), token=token)
         except requests.RequestException as exc:
-            raise HTTPException(status_code=401, detail="Auth verification failed") from exc
+            raise HTTPException(status_code=503, detail="Supabase auth service unreachable") from exc
+
+        if resp.status_code == 200:
+            data = resp.json()
+            user_id = data.get("id")
+            if user_id:
+                return AuthUser(user_id=str(user_id), email=data.get("email"), token=token)
+            raise HTTPException(status_code=401, detail="Token missing subject")
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
 
     raise HTTPException(status_code=401, detail="Invalid or unverifiable token")
 
@@ -146,8 +161,10 @@ def get_user_prefs(user_id: str, token: str | None = None) -> dict[str, Any]:
             rows = resp.json()
             if isinstance(rows, list) and rows:
                 return {**defaults, **rows[0]}
-    except requests.RequestException:
-        pass
+        else:
+            logger.warning("get_user_prefs failed (%s): %s", resp.status_code, resp.text[:300])
+    except (requests.RequestException, RuntimeError) as exc:
+        logger.warning("get_user_prefs request error: %s", exc)
     return defaults
 
 
@@ -175,8 +192,9 @@ def upsert_user_prefs(
         if resp.status_code in (200, 201):
             rows = resp.json()
             return rows[0] if isinstance(rows, list) and rows else payload
-    except requests.RequestException:
-        pass
+        logger.warning("upsert_user_prefs failed (%s): %s", resp.status_code, resp.text[:300])
+    except (requests.RequestException, RuntimeError) as exc:
+        logger.warning("upsert_user_prefs request error: %s", exc)
     return None
 
 
@@ -209,8 +227,9 @@ def create_run_record(
         if resp.status_code in (200, 201):
             rows = resp.json()
             return rows[0] if isinstance(rows, list) and rows else payload
-    except requests.RequestException:
-        pass
+        logger.warning("create_run_record failed (%s): %s", resp.status_code, resp.text[:300])
+    except (requests.RequestException, RuntimeError) as exc:
+        logger.warning("create_run_record request error: %s", exc)
     return None
 
 
@@ -220,6 +239,7 @@ def update_run_record(
     token: str | None = None,
     outlook_label: str | None = None,
     request_override: dict[str, Any] | None = None,
+    user_id: str | None = None,
 ) -> dict[str, Any] | None:
     """Update run status and optional outlook_label or request payload."""
     if not _supabase_configured():
@@ -232,21 +252,38 @@ def update_run_record(
         payload["outlook_label"] = outlook_label
     if request_override is not None:
         payload["request"] = request_override
+    params: dict[str, str] = {"id": f"eq.{run_id}"}
+    if user_id:
+        params["user_id"] = f"eq.{user_id}"
     try:
         resp = requests.patch(
             _rest_url("runs"),
             headers=_rest_headers(token, prefer="return=representation"),
-            params={"id": f"eq.{run_id}"},
+            params=params,
             json=payload,
             timeout=10,
         )
+        if (
+            resp.status_code == 401
+            and token
+            and is_configured(get_settings().SUPABASE_SERVICE_ROLE_KEY)
+        ):
+            logger.warning("update_run_record got 401 with user token; retrying with service role")
+            resp = requests.patch(
+                _rest_url("runs"),
+                headers=_rest_headers(None, prefer="return=representation"),
+                params=params,
+                json=payload,
+                timeout=10,
+            )
         if resp.status_code in (200, 204):
             if resp.text:
                 rows = resp.json()
                 return rows[0] if isinstance(rows, list) and rows else payload
             return payload
-    except requests.RequestException:
-        pass
+        logger.warning("update_run_record failed (%s): %s", resp.status_code, resp.text[:300])
+    except (requests.RequestException, RuntimeError) as exc:
+        logger.warning("update_run_record request error: %s", exc)
     return None
 
 
@@ -274,11 +311,25 @@ def save_brief_record(
             json=payload,
             timeout=10,
         )
+        if (
+            resp.status_code == 401
+            and token
+            and is_configured(get_settings().SUPABASE_SERVICE_ROLE_KEY)
+        ):
+            logger.warning("save_brief_record got 401 with user token; retrying with service role")
+            resp = requests.post(
+                _rest_url("briefs"),
+                headers=_rest_headers(None, prefer="resolution=merge-duplicates,return=representation"),
+                params={"on_conflict": "run_id"},
+                json=payload,
+                timeout=10,
+            )
         if resp.status_code in (200, 201):
             rows = resp.json()
             return rows[0] if isinstance(rows, list) and rows else payload
-    except requests.RequestException:
-        pass
+        logger.warning("save_brief_record failed (%s): %s", resp.status_code, resp.text[:300])
+    except (requests.RequestException, RuntimeError) as exc:
+        logger.warning("save_brief_record request error: %s", exc)
     return None
 
 
@@ -300,6 +351,7 @@ def get_run_record(
             timeout=10,
         )
         if resp.status_code != 200:
+            logger.warning("get_run_record runs fetch failed (%s): %s", resp.status_code, resp.text[:300])
             return None
         rows = resp.json()
         if not isinstance(rows, list) or not rows:
@@ -321,8 +373,15 @@ def get_run_record(
             if isinstance(brief_rows, list) and brief_rows:
                 run_row["brief_json"] = brief_rows[0].get("brief_json")
                 run_row["brief_md"] = brief_rows[0].get("brief_md")
+        else:
+            logger.warning(
+                "get_run_record briefs fetch failed (%s): %s",
+                brief_resp.status_code,
+                brief_resp.text[:300],
+            )
         return run_row
-    except requests.RequestException:
+    except (requests.RequestException, RuntimeError) as exc:
+        logger.warning("get_run_record request error: %s", exc)
         return None
 
 
@@ -345,8 +404,9 @@ def list_runs_record(user_id: str, token: str | None = None) -> list[dict[str, A
         if resp.status_code == 200:
             rows = resp.json()
             return rows if isinstance(rows, list) else []
-    except requests.RequestException:
-        pass
+        logger.warning("list_runs_record failed (%s): %s", resp.status_code, resp.text[:300])
+    except (requests.RequestException, RuntimeError) as exc:
+        logger.warning("list_runs_record request error: %s", exc)
     return []
 
 
@@ -416,8 +476,10 @@ def supabase_cache_get(key: str, token: str | None = None) -> dict[str, Any] | N
             if isinstance(rows, list) and rows:
                 payload = rows[0].get("payload")
                 return payload if isinstance(payload, dict) else None
-    except requests.RequestException:
-        pass
+        else:
+            logger.warning("supabase_cache_get failed (%s): %s", resp.status_code, resp.text[:300])
+    except (requests.RequestException, RuntimeError) as exc:
+        logger.warning("supabase_cache_get request error: %s", exc)
     return None
 
 
@@ -441,12 +503,14 @@ def supabase_cache_set(
     if user_id:
         body["user_id"] = user_id
     try:
-        requests.post(
+        resp = requests.post(
             _rest_url("postings_cache"),
             headers=_rest_headers(token, prefer="resolution=merge-duplicates"),
             params={"on_conflict": "key"},
             json=body,
             timeout=10,
         )
-    except requests.RequestException:
-        pass
+        if not (200 <= resp.status_code < 300):
+            logger.warning("supabase_cache_set failed (%s): %s", resp.status_code, resp.text[:300])
+    except (requests.RequestException, RuntimeError) as exc:
+        logger.warning("supabase_cache_set request error: %s", exc)
