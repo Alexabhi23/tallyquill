@@ -21,7 +21,7 @@ from app.analytics import (
     assemble_brief,
 )
 from app.config import get_settings
-from app.db import get_user_prefs, upsert_user_prefs
+from app.db import get_user_prefs
 from app.llm import get_structured_llm, get_tool_llm
 from app.schemas import (
     BatchExtraction,
@@ -47,33 +47,137 @@ MAX_BROADEN_RETRIES = 2
 BATCH_CHUNK_SIZE = 100
 LLM_EXTRACTION_SUBCHUNK = 25
 
+_VALID_ADZUNA_COUNTRIES = {"us", "in", "gb", "ca", "au", "de", "sg"}
+_COUNTRY_ALIASES = {
+    "uk": "gb",
+    "united kingdom": "gb",
+    "great britain": "gb",
+    "england": "gb",
+    "usa": "us",
+    "united states": "us",
+    "india": "in",
+    "canada": "ca",
+    "australia": "au",
+    "germany": "de",
+    "singapore": "sg",
+}
+_GENERIC_ROLES = {
+    "engineer",
+    "developer",
+    "programmer",
+    "manager",
+    "analyst",
+    "designer",
+    "scientist",
+    "architect",
+    "consultant",
+    "specialist",
+    "lead",
+    "director",
+    "intern",
+    "associate",
+}
+_BROAD_LOCATIONS = {
+    "us",
+    "usa",
+    "united states",
+    "india",
+    "uk",
+    "united kingdom",
+    "gb",
+    "canada",
+    "australia",
+    "germany",
+    "singapore",
+    "europe",
+    "apac",
+    "emea",
+    "global",
+    "worldwide",
+    "anywhere",
+    "texas",
+    "california",
+    "florida",
+    "new york",
+    "karnataka",
+    "maharashtra",
+    "ontario",
+}
+
 _pg_pool: Any = None
+_pg_checkpointer: Any = None
+
+
+def normalize_adzuna_country(country: str | None, location: str = "") -> str:
+    """Normalize country input (including 'uk' -> 'gb') to a valid Adzuna 2-letter code."""
+    try:
+        from app.tools import normalize_adzuna_country as _tools_normalize
+
+        return _tools_normalize(country, location)
+    except ImportError:
+        pass
+    raw = str(country or "").strip().lower()
+    raw = _COUNTRY_ALIASES.get(raw, raw)
+    if raw in _VALID_ADZUNA_COUNTRIES:
+        return raw
+    inferred = country_from_location(location)
+    return inferred if inferred in _VALID_ADZUNA_COUNTRIES else "us"
+
+
+def _safe_int(value: Any, default: int, min_val: int, max_val: int) -> int:
+    """Parse an integer safely and clamp it within [min_val, max_val]."""
+    try:
+        parsed = int(value) if value is not None and str(value).strip() != "" else default
+    except (ValueError, TypeError):
+        parsed = default
+    return max(min_val, min(parsed, max_val))
 
 
 def make_checkpointer() -> Any:
-    """Return MemorySaver locally or PostgresSaver when CHECKPOINTER=postgres."""
-    global _pg_pool
-    settings = get_settings()
-    if settings.CHECKPOINTER.strip().lower() == "postgres":
-        if not settings.DATABASE_URL.strip():
-            raise RuntimeError("DATABASE_URL must be set when CHECKPOINTER=postgres")
-        from langgraph.checkpoint.postgres import PostgresSaver
-        from psycopg_pool import ConnectionPool
-
-        if _pg_pool is None:
-            _pg_pool = ConnectionPool(
-                conninfo=settings.DATABASE_URL,
-                max_size=10,
-                kwargs={"autocommit": True, "prepare_threshold": 0},
-            )
-        saver = PostgresSaver(_pg_pool)
-        saver.setup()
-        return saver
+    """Return initialized async Postgres checkpointer if ready, else MemorySaver."""
+    if _pg_checkpointer is not None:
+        return _pg_checkpointer
     return MemorySaver()
 
 
+async def init_async_checkpointer() -> Any | None:
+    """Initialize AsyncPostgresSaver with AsyncConnectionPool when CHECKPOINTER=postgres."""
+    global _pg_pool, _pg_checkpointer
+    settings = get_settings()
+    if settings.CHECKPOINTER.strip().lower() != "postgres":
+        return None
+    if not settings.DATABASE_URL.strip():
+        raise RuntimeError("DATABASE_URL must be set when CHECKPOINTER=postgres")
+    if _pg_checkpointer is not None:
+        return _pg_checkpointer
+
+    from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+    from psycopg_pool import AsyncConnectionPool
+
+    _pg_pool = AsyncConnectionPool(
+        conninfo=settings.DATABASE_URL,
+        max_size=10,
+        open=False,
+        kwargs={"autocommit": True, "prepare_threshold": 0},
+    )
+    await _pg_pool.open()
+    saver = AsyncPostgresSaver(_pg_pool)
+    await saver.setup()
+    _pg_checkpointer = saver
+    return saver
+
+
+async def close_async_checkpointer() -> None:
+    """Close AsyncConnectionPool and clear async checkpointer state."""
+    global _pg_pool, _pg_checkpointer
+    if _pg_pool is not None:
+        await _pg_pool.close()
+        _pg_pool = None
+    _pg_checkpointer = None
+
+
 def intake(state: TallyquillState) -> dict[str, Any]:
-    """Normalize hiring request and merge long-term user_prefs."""
+    """Normalize hiring request and merge long-term user_prefs without overwriting prefs."""
     req = dict(state.get("request") or {})
     user_id = str(state.get("user_id") or "")
     token = state.get("auth_token")
@@ -94,18 +198,10 @@ def intake(state: TallyquillState) -> dict[str, Any]:
         if applied:
             notes.append(f"Loaded user_prefs: {', '.join(applied)}")
 
-        upsert_user_prefs(
-            user_id,
-            {
-                "currency": str(req.get("currency") or prefs.get("currency") or "USD").upper(),
-                "default_location": str(req.get("location") or prefs.get("default_location") or ""),
-                "seniority": str(req.get("seniority") or prefs.get("seniority") or "mid"),
-            },
-            token=token,
-        )
-
-    req.setdefault("seniority", "mid")
-    req.setdefault("remote", "any")
+    if not str(req.get("seniority") or "").strip():
+        req["seniority"] = "mid"
+    if not str(req.get("remote") or "").strip():
+        req["remote"] = "any"
     req["currency"] = str(req.get("currency") or "USD").strip().upper()
 
     return {
@@ -123,7 +219,6 @@ def intake(state: TallyquillState) -> dict[str, Any]:
 def check_clarity(state: TallyquillState) -> dict[str, Any]:
     """Assess whether role and location are specific enough or need clarification."""
     req = state.get("request") or {}
-    llm = get_structured_llm(ClarityCheck)
     system_prompt = (
         "You evaluate hiring requests for a talent market intelligence search. "
         "Return is_clear=True ONLY when both the job role is concrete (e.g. 'Data Analyst', "
@@ -135,15 +230,30 @@ def check_clarity(state: TallyquillState) -> dict[str, Any]:
         "suggestions per question in question_suggestions."
     )
     user_prompt = f"Hiring request JSON:\n{json.dumps(req, ensure_ascii=False)}"
-    result: ClarityCheck = llm.invoke(
-        [SystemMessage(content=system_prompt), HumanMessage(content=user_prompt)]
-    )
+    notes: list[str] = []
 
-    questions = list(result.questions or [])[:3]
+    try:
+        llm = get_structured_llm(ClarityCheck)
+        result: ClarityCheck = llm.invoke(
+            [SystemMessage(content=system_prompt), HumanMessage(content=user_prompt)]
+        )
+    except Exception as exc:
+        logger.warning("check_clarity LLM call failed (%s); assuming request is clear", exc)
+        notes.append(f"Clarity check skipped due to LLM error ({exc}); proceeding to search plan.")
+        return {
+            "clarity_ok": True,
+            "questions": [],
+            "question_suggestions": [],
+            "run_notes": notes,
+        }
+
+    questions = [str(q).strip() for q in (result.questions or []) if str(q).strip()][:3]
     suggestions = list(result.question_suggestions or [])[:3]
     clarity_ok = bool(result.is_clear) or not questions
+    if clarity_ok:
+        questions = []
+        suggestions = []
 
-    notes: list[str] = []
     if result.assumptions:
         notes.append(f"Assumptions: {'; '.join(result.assumptions)}")
     if not clarity_ok:
@@ -162,6 +272,38 @@ def route_clarity(state: TallyquillState) -> str:
     if not state.get("clarity_ok", True) and state.get("questions"):
         return "clarify"
     return "plan"
+
+
+def _is_generic_role(role: str) -> bool:
+    cleaned = role.strip().lower()
+    if not cleaned:
+        return True
+    tokens = cleaned.split()
+    return len(tokens) == 1 and tokens[0] in _GENERIC_ROLES
+
+
+def _is_vague_location(location: str) -> bool:
+    cleaned = location.strip().lower()
+    if not cleaned:
+        return True
+    return cleaned in _BROAD_LOCATIONS
+
+
+def _classify_question_target(question: str, role_generic: bool, loc_vague: bool) -> str | None:
+    q = question.lower()
+    loc_kw = ("location", "city", "metro", "state", "country", "region", "where", "remote")
+    role_kw = ("role", "title", "special", "discipline", "type of", "kind of", "focus", "domain")
+    has_loc = any(k in q for k in loc_kw)
+    has_role = any(k in q for k in role_kw)
+    if has_role and not has_loc:
+        return "role"
+    if has_loc and not has_role:
+        return "location"
+    if role_generic and not loc_vague:
+        return "role"
+    if loc_vague and not role_generic:
+        return "location"
+    return None
 
 
 def clarify(state: TallyquillState) -> dict[str, Any]:
@@ -194,19 +336,62 @@ def clarify(state: TallyquillState) -> dict[str, Any]:
     elif answer_payload is not None:
         answers_list = [str(answer_payload).strip()]
 
-    updated_req = {**(state.get("request") or {}), **req_updates}
-    updated_req["clarifications"] = answers_list
+    orig_req = dict(state.get("request") or {})
+    orig_role = str(orig_req.get("role") or "").strip()
+    orig_loc = str(orig_req.get("location") or "").strip()
+    updated_req = {**orig_req, **req_updates}
+
+    qa_pairs = [
+        {
+            "question": q,
+            "answer": answers_list[idx] if idx < len(answers_list) and answers_list[idx] else "skipped",
+        }
+        for idx, q in enumerate(questions)
+    ]
+    if not qa_pairs and answers_list:
+        qa_pairs = [{"question": "", "answer": a} for a in answers_list if a]
+    existing_clarifications = list(updated_req.get("clarifications") or [])
+    existing_clarifications.extend(qa_pairs)
+    updated_req["clarifications"] = existing_clarifications
+
+    notes: list[str] = []
+    role_generic = _is_generic_role(orig_role)
+    loc_vague = _is_vague_location(orig_loc)
+
+    if "role" not in req_updates or "location" not in req_updates:
+        for idx, q in enumerate(questions):
+            ans = answers_list[idx].strip() if idx < len(answers_list) else ""
+            if not ans or ans.lower() == "skipped":
+                continue
+            target = _classify_question_target(q, role_generic, loc_vague)
+            if target == "role" and role_generic and "role" not in req_updates:
+                if len(ans.split()) == 1 and orig_role and orig_role.lower() not in ans.lower():
+                    updated_req["role"] = f"{ans} {orig_role}"
+                else:
+                    updated_req["role"] = ans
+                role_generic = False
+            elif target == "location" and loc_vague and "location" not in req_updates:
+                updated_req["location"] = ans
+                loc_vague = False
+
+    new_role = str(updated_req.get("role") or "").strip()
+    new_loc = str(updated_req.get("location") or "").strip()
+    if new_role and new_role != orig_role:
+        notes.append(f"Refined role from '{orig_role or '(empty)'}' to '{new_role}' via clarification.")
+    if new_loc and new_loc != orig_loc:
+        notes.append(f"Refined location from '{orig_loc or '(empty)'}' to '{new_loc}' via clarification.")
 
     pairs = [
         f"{q} -> {answers_list[idx] if idx < len(answers_list) else 'skipped'}"
         for idx, q in enumerate(questions)
     ]
     qa_note = f"Clarifying Q&A: {' | '.join(pairs)}" if pairs else "Clarifying Q&A: provided"
+    notes.append(qa_note)
 
     return {
         "answers": answers_list,
         "request": updated_req,
-        "run_notes": [qa_note],
+        "run_notes": notes,
     }
 
 
@@ -226,9 +411,7 @@ def plan(state: TallyquillState) -> dict[str, Any]:
     )
 
     location = (plan_obj.location or req.get("location") or "").strip()
-    country = (plan_obj.country or country_from_location(location) or "us").strip().lower()
-    if len(country) != 2:
-        country = country_from_location(location)
+    country = normalize_adzuna_country(plan_obj.country, location)
     titles = [t.strip() for t in (plan_obj.titles or []) if t and t.strip()]
     if not titles and req.get("role"):
         titles = [str(req["role"]).strip()]
@@ -237,8 +420,8 @@ def plan(state: TallyquillState) -> dict[str, Any]:
         titles=titles[:5],
         location=location,
         country=country,
-        date_range_days=max(7, min(int(plan_obj.date_range_days or 30), 90)),
-        target_n=max(20, min(int(plan_obj.target_n or 50), 150)),
+        date_range_days=_safe_int(plan_obj.date_range_days, 30, 7, 90),
+        target_n=_safe_int(plan_obj.target_n, 50, 20, 150),
         approved=False,
     ).model_dump()
 
@@ -271,14 +454,26 @@ def plan_approval(state: TallyquillState) -> dict[str, Any]:
             cleaned_titles = [str(t).strip() for t in plan_payload["titles"] if str(t).strip()]
             if cleaned_titles:
                 updated["titles"] = cleaned_titles
-        for key in ("location", "country"):
-            if plan_payload.get(key):
-                updated[key] = str(plan_payload[key]).strip()
-        if plan_payload.get("date_range_days"):
-            updated["date_range_days"] = max(7, min(int(plan_payload["date_range_days"]), 90))
-        if plan_payload.get("target_n"):
-            updated["target_n"] = max(20, min(int(plan_payload["target_n"]), 150))
+        if plan_payload.get("location") is not None and str(plan_payload.get("location")).strip():
+            updated["location"] = str(plan_payload["location"]).strip()
+        if plan_payload.get("country"):
+            updated["country"] = normalize_adzuna_country(
+                str(plan_payload["country"]), str(updated.get("location") or "")
+            )
+        if "date_range_days" in plan_payload and plan_payload["date_range_days"] is not None:
+            current_days = _safe_int(updated.get("date_range_days"), 30, 7, 90)
+            updated["date_range_days"] = _safe_int(
+                plan_payload["date_range_days"], current_days, 7, 90
+            )
+        if "target_n" in plan_payload and plan_payload["target_n"] is not None:
+            current_target = _safe_int(updated.get("target_n"), 50, 20, 150)
+            updated["target_n"] = _safe_int(plan_payload["target_n"], current_target, 20, 150)
 
+    updated["country"] = normalize_adzuna_country(
+        updated.get("country"), str(updated.get("location") or "")
+    )
+    updated["date_range_days"] = _safe_int(updated.get("date_range_days"), 30, 7, 90)
+    updated["target_n"] = _safe_int(updated.get("target_n"), 50, 20, 150)
     updated["approved"] = True
     note = (
         f"Plan approved: titles={updated.get('titles', [])}, "
@@ -293,12 +488,15 @@ def fetch(state: TallyquillState) -> dict[str, Any]:
     plan_data = state.get("plan") or {}
     titles = list(plan_data.get("titles") or [])
     location = str(plan_data.get("location") or "")
-    country = str(plan_data.get("country") or country_from_location(location) or "us")
-    days = int(plan_data.get("date_range_days") or 30)
-    target_n = int(plan_data.get("target_n") or 50)
+    country = normalize_adzuna_country(plan_data.get("country"), location)
+    days = _safe_int(plan_data.get("date_range_days"), 30, 7, 90)
+    target_n = _safe_int(plan_data.get("target_n"), 50, 20, 150)
     pages_per_title = max(1, min(2, (target_n + 49) // 50))
+    retries = int(state.get("retries") or 0)
+    is_broaden_retry = retries > 0
 
-    tool_llm = get_tool_llm([adzuna_search, adzuna_histogram, adzuna_history, fx_convert])
+    notes: list[str] = []
+    tool_calls: list[dict[str, Any]] = []
     system_prompt = (
         "You are fetching job postings for a talent market brief. "
         "Call `adzuna_search` once for each planned title variant using the approved location, "
@@ -308,8 +506,13 @@ def fetch(state: TallyquillState) -> dict[str, Any]:
         f"Approved plan: titles={titles}, where='{location}', country='{country}', "
         f"max_days_old={days}, pages={pages_per_title}."
     )
-    ai_msg = tool_llm.invoke([SystemMessage(content=system_prompt), HumanMessage(content=user_prompt)])
-    tool_calls = list(getattr(ai_msg, "tool_calls", None) or [])
+    try:
+        tool_llm = get_tool_llm([adzuna_search, adzuna_histogram, adzuna_history, fx_convert])
+        ai_msg = tool_llm.invoke([SystemMessage(content=system_prompt), HumanMessage(content=user_prompt)])
+        tool_calls = list(getattr(ai_msg, "tool_calls", None) or [])
+    except Exception as exc:
+        logger.warning("tool_llm.invoke failed in fetch (%s); using deterministic titles loop", exc)
+        notes.append(f"Tool planner fallback used due to LLM error ({exc}).")
 
     search_calls = [tc for tc in tool_calls if tc.get("name") == "adzuna_search"]
     if not search_calls:
@@ -330,12 +533,11 @@ def fetch(state: TallyquillState) -> dict[str, Any]:
 
     raw_collected: list[dict[str, Any]] = []
     # Preserve prior raw postings across broaden retries so earlier matches aren't lost
-    if state.get("retries", 0) > 0 and state.get("raw_postings"):
+    if is_broaden_retry and state.get("raw_postings"):
         raw_collected.extend(state.get("raw_postings") or [])
 
     used_cache = bool(state.get("served_from_cache", False))
     errors = list(state.get("errors") or [])
-    notes: list[str] = []
     user_id = state.get("user_id")
     token = state.get("auth_token")
 
@@ -349,12 +551,21 @@ def fetch(state: TallyquillState) -> dict[str, Any]:
         name = call.get("name")
         args = dict(call.get("args") or {})
         if name == "adzuna_search":
+            if is_broaden_retry:
+                call_where = location
+                call_country = country
+                call_days = days
+            else:
+                call_where = str(args.get("where", location) if args.get("where") is not None else location)
+                call_country = normalize_adzuna_country(args.get("country") or country, call_where or location)
+                call_days = _safe_int(args.get("max_days_old"), days, 7, 90)
+            call_pages = _safe_int(args.get("pages"), pages_per_title, 1, 5)
             res = fetch_with_cache_fallback(
                 what=str(args.get("what") or ""),
-                where=str(args.get("where", location) or ""),
-                country=str(args.get("country", country) or country),
-                pages=int(args.get("pages", pages_per_title) or pages_per_title),
-                max_days_old=int(args.get("max_days_old", days) or days),
+                where=call_where,
+                country=call_country,
+                pages=call_pages,
+                max_days_old=call_days,
                 user_id=user_id,
                 token=token,
             )
@@ -365,7 +576,22 @@ def fetch(state: TallyquillState) -> dict[str, Any]:
                 errors.append(f"adzuna_search({args.get('what')}): {res['error']}")
         elif name in tool_map:
             try:
-                tool_map[name].invoke(args)
+                tool_res = tool_map[name].invoke(args)
+                if isinstance(tool_res, dict):
+                    if name == "adzuna_histogram" and tool_res.get("histogram"):
+                        hist = tool_res["histogram"]
+                        notes.append(
+                            f"Adzuna salary histogram retrieved ({len(hist)} salary buckets, country={tool_res.get('country', country)})."
+                        )
+                    elif name == "adzuna_history" and tool_res.get("month"):
+                        months = tool_res["month"]
+                        sorted_months = sorted(months.items())
+                        latest = f"{sorted_months[-1][0]}={sorted_months[-1][1]}" if sorted_months else ""
+                        notes.append(
+                            f"Adzuna salary history retrieved ({len(months)} months{f', latest {latest}' if latest else ''})."
+                        )
+                    elif tool_res.get("error"):
+                        errors.append(f"{name}: {tool_res['error']}")
             except Exception as exc:
                 errors.append(f"{name}: {exc}")
 
@@ -560,13 +786,17 @@ def analyse_batch(state: dict[str, Any]) -> dict[str, Any]:
         llm_item = extracted_by_id.get(pid)
         if llm_item:
             merged_skills = list(dict.fromkeys([*llm_item["skills"], *rule_item["skills"]]))
+            llm_sen = str(llm_item.get("seniority") or "").strip().lower()
+            llm_rem = str(llm_item.get("remote_type") or "").strip().lower()
+            seniority = llm_sen if llm_sen and llm_sen != "mid" else rule_item["seniority"]
+            remote_type = llm_rem if llm_rem and llm_rem != "onsite" else rule_item["remote_type"]
             results.append(
                 {
                     "posting_id": pid,
-                    "relevant": llm_item.get("relevant", True),
+                    "relevant": bool(llm_item.get("relevant", True)),
                     "skills": merged_skills,
-                    "seniority": llm_item.get("seniority") or rule_item["seniority"],
-                    "remote_type": llm_item.get("remote_type") or rule_item["remote_type"],
+                    "seniority": seniority,
+                    "remote_type": remote_type,
                 }
             )
         else:
@@ -582,9 +812,33 @@ def stats(state: TallyquillState) -> dict[str, Any]:
     req = state.get("request") or {}
     served_from_cache = bool(state.get("served_from_cache", False))
 
+    extra_notes: list[str] = []
+    irrelevant_ids = {
+        str(item.get("posting_id") or "").strip()
+        for item in batch_results
+        if item.get("relevant") is False and str(item.get("posting_id") or "").strip()
+    }
+    relevant_postings = [
+        p for p in postings if str(p.get("id") or "").strip() not in irrelevant_ids
+    ]
+    relevant_batch = [b for b in batch_results if b.get("relevant") is not False]
+
+    if irrelevant_ids and postings and not relevant_postings:
+        extra_notes.append(
+            "Batch relevance marked all postings irrelevant; retained filtered postings as safe fallback."
+        )
+        effective_postings = postings
+        effective_batch = batch_results
+    else:
+        if len(relevant_postings) < len(postings):
+            excluded = len(postings) - len(relevant_postings)
+            extra_notes.append(f"Excluded {excluded} posting(s) marked irrelevant during extraction.")
+        effective_postings = relevant_postings
+        effective_batch = relevant_batch
+
     computed = compute_stats(
-        postings,
-        batch_results,
+        effective_postings,
+        effective_batch,
         req,
         served_from_cache=served_from_cache,
     )
@@ -595,7 +849,11 @@ def stats(state: TallyquillState) -> dict[str, Any]:
         f"predicted_excluded={sal.get('predicted_excluded_count', 0)}, "
         f"outlook={computed.get('outlook', {}).get('label', 'Competitive')}."
     )
-    return {"stats": computed, "run_notes": [note]}
+    return {
+        "postings": effective_postings,
+        "stats": computed,
+        "run_notes": [*extra_notes, note],
+    }
 
 
 def brief(state: TallyquillState) -> dict[str, Any]:
@@ -693,7 +951,13 @@ def verify(state: TallyquillState) -> dict[str, Any]:
         if not issues
         else f"Verify completed after max 1 retry ({len(issues)} residual note(s))."
     )
+    updated_brief = dict(brief_dict)
+    brief_notes = list(updated_brief.get("run_notes") or [])
+    if status_note not in brief_notes:
+        brief_notes.append(status_note)
+    updated_brief["run_notes"] = brief_notes
     return {
+        "brief": updated_brief,
         "verify_feedback": "",
         "run_notes": [status_note],
     }
@@ -742,3 +1006,10 @@ def build_graph(checkpointer: Any | None = None):
 
 
 app_graph = build_graph()
+
+
+def set_app_graph(compiled_graph: Any) -> Any:
+    """Replace the module-level compiled graph (e.g. after async checkpointer setup)."""
+    global app_graph
+    app_graph = compiled_graph
+    return app_graph

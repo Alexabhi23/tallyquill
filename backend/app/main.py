@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 import json
 import logging
@@ -28,14 +29,34 @@ from app.db import (
     update_run_record,
     upsert_user_prefs,
 )
-from app.graph import app_graph
+from app.graph import (
+    app_graph as _default_app_graph,
+    build_graph,
+    close_async_checkpointer,
+    init_async_checkpointer,
+    set_app_graph,
+)
 from app.schemas import Brief, HiringRequest
 
 logger = logging.getLogger(__name__)
 
 settings = get_settings()
+app_graph = _default_app_graph
 
-app = FastAPI(title="Tallyquill API", version="1.0.0")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    global app_graph
+    cp = await init_async_checkpointer()
+    if cp is not None:
+        app_graph = set_app_graph(build_graph(checkpointer=cp))
+    try:
+        yield
+    finally:
+        await close_async_checkpointer()
+
+
+app = FastAPI(title="Tallyquill API", version="1.0.0", lifespan=lifespan)
 
 cors_origins = [o.strip() for o in settings.CORS_ORIGINS.split(",") if o.strip()]
 app.add_middleware(
@@ -49,6 +70,14 @@ app.add_middleware(
 # Local fallback stores when Supabase env vars are not configured in dev/test
 _LOCAL_RUNS: dict[str, dict[str, Any]] = {}
 _LOCAL_PREFS: dict[str, dict[str, Any]] = {}
+# Per-run SSE event broker so background graph execution survives client disconnects
+_RUN_STREAMS: dict[str, dict[str, Any]] = {}
+
+_SSE_HEADERS = {
+    "Cache-Control": "no-cache",
+    "Connection": "keep-alive",
+    "X-Accel-Buffering": "no",
+}
 
 
 class ResumeRequest(BaseModel):
@@ -130,21 +159,75 @@ def _persist_local_run(run_id: str, **fields: Any) -> None:
         _LOCAL_RUNS[run_id]["updated_at"] = _utc_now()
 
 
-async def _stream_graph_execution(
+def _init_run_broker(run_id: str, user_id: str) -> dict[str, Any]:
+    broker: dict[str, Any] = {
+        "user_id": user_id,
+        "events": [],
+        "subscribers": set(),
+        "task": None,
+        "done": False,
+    }
+    _RUN_STREAMS[run_id] = broker
+    return broker
+
+
+def _publish_event(run_id: str, event: str, data: dict[str, Any]) -> None:
+    broker = _RUN_STREAMS.get(run_id)
+    if broker is None:
+        return
+    broker["events"].append((event, data))
+    for queue in list(broker["subscribers"]):
+        queue.put_nowait((event, data))
+
+
+def _finish_broker(run_id: str) -> None:
+    broker = _RUN_STREAMS.get(run_id)
+    if broker is None:
+        return
+    broker["done"] = True
+    for queue in list(broker["subscribers"]):
+        queue.put_nowait(None)
+
+
+async def _stream_from_broker(run_id: str) -> AsyncGenerator[str, None]:
+    broker = _RUN_STREAMS.get(run_id)
+    if broker is None:
+        return
+    queue: asyncio.Queue[tuple[str, dict[str, Any]] | None] = asyncio.Queue()
+    existing = list(broker["events"])
+    is_done = bool(broker["done"])
+    if not is_done:
+        broker["subscribers"].add(queue)
+    try:
+        for ev_name, ev_data in existing:
+            yield _sse_event(ev_name, ev_data)
+            if ev_name in ("interrupt", "complete", "error"):
+                return
+        if is_done:
+            return
+        while True:
+            item = await queue.get()
+            if item is None:
+                break
+            ev_name, ev_data = item
+            yield _sse_event(ev_name, ev_data)
+            if ev_name in ("interrupt", "complete", "error"):
+                break
+    except asyncio.CancelledError:
+        # Cancel only this client's SSE subscription; background execution continues
+        raise
+    finally:
+        broker["subscribers"].discard(queue)
+
+
+async def _execute_graph_background(
     run_id: str,
     thread_id: str,
     user: AuthUser,
     graph_input: Any,
     initial_request: dict[str, Any],
-    emit_run_started: bool = False,
-) -> AsyncGenerator[str, None]:
+) -> None:
     config = {"configurable": {"thread_id": thread_id}}
-    if emit_run_started:
-        yield _sse_event(
-            "run_started",
-            {"run_id": run_id, "thread_id": thread_id, "request": initial_request},
-        )
-
     paused_payload: Any = None
     try:
         async for chunk in app_graph.astream(graph_input, config=config, stream_mode="updates"):
@@ -159,35 +242,40 @@ async def _stream_graph_execution(
                 if str(node_name).startswith("__"):
                     continue
                 output_dict = node_output if isinstance(node_output, dict) else {}
-                yield _sse_event("node_start", {"run_id": run_id, "node": node_name})
+                _publish_event(run_id, "node_start", {"run_id": run_id, "node": node_name})
 
                 for note in output_dict.get("run_notes") or []:
                     _append_local_log(run_id, node_name, str(note), "info")
-                    yield _sse_event(
+                    now_ts = _utc_now()
+                    _publish_event(
+                        run_id,
                         "log",
                         {
                             "run_id": run_id,
                             "node": node_name,
                             "message": str(note),
-                            "ts": _utc_now(),
-                            "timestamp": _utc_now(),
+                            "ts": now_ts,
+                            "timestamp": now_ts,
                         },
                     )
                 for err in output_dict.get("errors") or []:
                     _append_local_log(run_id, node_name, str(err), "warn")
-                    yield _sse_event(
+                    now_ts = _utc_now()
+                    _publish_event(
+                        run_id,
                         "log",
                         {
                             "run_id": run_id,
                             "node": node_name,
                             "level": "warn",
                             "message": str(err),
-                            "ts": _utc_now(),
-                            "timestamp": _utc_now(),
+                            "ts": now_ts,
+                            "timestamp": now_ts,
                         },
                     )
 
-                yield _sse_event(
+                _publish_event(
+                    run_id,
                     "node_end",
                     {
                         "run_id": run_id,
@@ -202,14 +290,16 @@ async def _stream_graph_execution(
             paused_payload = _pending_interrupt_from_snapshot(snapshot)
 
         if paused_payload is not None:
-            update_run_record(run_id=run_id, status="paused", token=user.token)
+            await asyncio.to_thread(
+                update_run_record, run_id=run_id, status="paused", token=user.token
+            )
             _persist_local_run(run_id, status="paused")
             interrupt_data = (
                 {"run_id": run_id, "thread_id": thread_id, **paused_payload}
                 if isinstance(paused_payload, dict)
                 else {"run_id": run_id, "thread_id": thread_id, "payload": paused_payload}
             )
-            yield _sse_event("interrupt", interrupt_data)
+            _publish_event(run_id, "interrupt", interrupt_data)
             return
 
         values = getattr(snapshot, "values", {}) or {}
@@ -224,14 +314,16 @@ async def _stream_graph_execution(
         brief_obj = Brief.model_validate(brief_dict)
         brief_md = render_brief_markdown(brief_obj, final_request)
 
-        update_run_record(
+        await asyncio.to_thread(
+            update_run_record,
             run_id=run_id,
             status="completed",
             token=user.token,
             outlook_label=brief_obj.outlook.label,
             request_override=final_request,
         )
-        save_brief_record(
+        await asyncio.to_thread(
+            save_brief_record,
             run_id=run_id,
             user_id=user.user_id,
             brief_json=brief_dict,
@@ -249,7 +341,8 @@ async def _stream_graph_execution(
             run_notes=run_notes,
         )
 
-        yield _sse_event(
+        _publish_event(
+            run_id,
             "complete",
             {
                 "run_id": run_id,
@@ -261,9 +354,13 @@ async def _stream_graph_execution(
         )
     except Exception as exc:
         logger.exception("Run %s failed", run_id)
-        update_run_record(run_id=run_id, status="failed", token=user.token)
+        await asyncio.to_thread(
+            update_run_record, run_id=run_id, status="failed", token=user.token
+        )
         _persist_local_run(run_id, status="failed", error=str(exc))
-        yield _sse_event("error", {"run_id": run_id, "message": str(exc)})
+        _publish_event(run_id, "error", {"run_id": run_id, "message": str(exc)})
+    finally:
+        _finish_broker(run_id)
 
 
 @app.get("/health")
@@ -280,7 +377,8 @@ async def create_run(
     thread_id = f"thread_{run_id}"
     req_dict = req.model_dump()
 
-    create_run_record(
+    await asyncio.to_thread(
+        create_run_record,
         run_id=run_id,
         user_id=user.user_id,
         request=req_dict,
@@ -305,21 +403,100 @@ async def create_run(
         "request": req_dict,
     }
 
-    return StreamingResponse(
-        _stream_graph_execution(
+    broker = _init_run_broker(run_id, user.user_id)
+    _publish_event(
+        run_id,
+        "run_started",
+        {"run_id": run_id, "thread_id": thread_id, "request": req_dict},
+    )
+    broker["task"] = asyncio.create_task(
+        _execute_graph_background(
             run_id=run_id,
             thread_id=thread_id,
             user=user,
             graph_input=initial_state,
             initial_request=req_dict,
-            emit_run_started=True,
-        ),
+        )
+    )
+
+    return StreamingResponse(
+        _stream_from_broker(run_id),
         media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-            "X-Accel-Buffering": "no",
-        },
+        headers=_SSE_HEADERS,
+    )
+
+
+@app.get("/runs/{run_id}/stream")
+async def stream_run(
+    run_id: str,
+    user: AuthUser = Depends(get_current_user),
+) -> StreamingResponse:
+    run = await asyncio.to_thread(get_run_record, run_id, user.user_id, token=user.token)
+    if run is None:
+        local = _LOCAL_RUNS.get(run_id)
+        if local and local.get("user_id") == user.user_id:
+            run = local
+    if run is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+
+    broker = _RUN_STREAMS.get(run_id)
+    if broker is not None and (broker["events"] or not broker["done"]):
+        return StreamingResponse(
+            _stream_from_broker(run_id),
+            media_type="text/event-stream",
+            headers=_SSE_HEADERS,
+        )
+
+    thread_id = str(run.get("thread_id") or f"thread_{run_id}")
+
+    async def _replay_terminal_state() -> AsyncGenerator[str, None]:
+        snapshot = None
+        try:
+            snapshot = await app_graph.aget_state({"configurable": {"thread_id": thread_id}})
+        except Exception:
+            snapshot = None
+
+        pending_interrupt = _pending_interrupt_from_snapshot(snapshot)
+        if pending_interrupt is not None:
+            interrupt_data = (
+                {"run_id": run_id, "thread_id": thread_id, **pending_interrupt}
+                if isinstance(pending_interrupt, dict)
+                else {"run_id": run_id, "thread_id": thread_id, "payload": pending_interrupt}
+            )
+            yield _sse_event("interrupt", interrupt_data)
+            return
+
+        values = getattr(snapshot, "values", {}) or {}
+        brief_dict = run.get("brief_json") or values.get("brief")
+        if run.get("status") == "completed" or brief_dict:
+            yield _sse_event(
+                "complete",
+                {
+                    "run_id": run_id,
+                    "status": "completed",
+                    "brief": brief_dict,
+                    "stats": run.get("stats") or values.get("stats") or {},
+                    "run_notes": run.get("run_notes") or values.get("run_notes") or [],
+                },
+            )
+            return
+
+        if run.get("status") == "failed":
+            yield _sse_event(
+                "error",
+                {"run_id": run_id, "message": run.get("error") or "Run failed"},
+            )
+            return
+
+        yield _sse_event(
+            "run_started",
+            {"run_id": run_id, "thread_id": thread_id, "request": run.get("request") or {}},
+        )
+
+    return StreamingResponse(
+        _replay_terminal_state(),
+        media_type="text/event-stream",
+        headers=_SSE_HEADERS,
     )
 
 
@@ -329,7 +506,7 @@ async def resume_run(
     body: ResumeRequest,
     user: AuthUser = Depends(get_current_user),
 ) -> StreamingResponse:
-    run = get_run_record(run_id, user.user_id, token=user.token)
+    run = await asyncio.to_thread(get_run_record, run_id, user.user_id, token=user.token)
     if run is None:
         local = _LOCAL_RUNS.get(run_id)
         if local and local.get("user_id") == user.user_id:
@@ -338,30 +515,42 @@ async def resume_run(
         raise HTTPException(status_code=404, detail="Run not found")
 
     thread_id = str(run.get("thread_id") or f"thread_{run_id}")
-    update_run_record(run_id=run_id, status="running", token=user.token)
+    snapshot = None
+    try:
+        snapshot = await app_graph.aget_state({"configurable": {"thread_id": thread_id}})
+    except Exception:
+        snapshot = None
+    pending_interrupt = _pending_interrupt_from_snapshot(snapshot)
+
+    if run.get("status") != "paused" and pending_interrupt is None:
+        raise HTTPException(status_code=409, detail="Run is not paused")
+
+    await asyncio.to_thread(
+        update_run_record, run_id=run_id, status="running", token=user.token
+    )
     _persist_local_run(run_id, status="running")
 
-    return StreamingResponse(
-        _stream_graph_execution(
+    broker = _init_run_broker(run_id, user.user_id)
+    broker["task"] = asyncio.create_task(
+        _execute_graph_background(
             run_id=run_id,
             thread_id=thread_id,
             user=user,
             graph_input=Command(resume=body.resume),
             initial_request=run.get("request") or {},
-            emit_run_started=False,
-        ),
+        )
+    )
+
+    return StreamingResponse(
+        _stream_from_broker(run_id),
         media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-            "X-Accel-Buffering": "no",
-        },
+        headers=_SSE_HEADERS,
     )
 
 
 @app.get("/runs")
-def list_runs(user: AuthUser = Depends(get_current_user)) -> list[dict[str, Any]]:
-    rows = list_runs_record(user.user_id, token=user.token)
+async def list_runs(user: AuthUser = Depends(get_current_user)) -> list[dict[str, Any]]:
+    rows = await asyncio.to_thread(list_runs_record, user.user_id, token=user.token)
     if rows:
         return rows
     local_rows = [r for r in _LOCAL_RUNS.values() if r.get("user_id") == user.user_id]
@@ -371,11 +560,20 @@ def list_runs(user: AuthUser = Depends(get_current_user)) -> list[dict[str, Any]
 
 @app.get("/runs/{run_id}")
 async def get_run(run_id: str, user: AuthUser = Depends(get_current_user)) -> dict[str, Any]:
-    run = get_run_record(run_id, user.user_id, token=user.token)
+    run = await asyncio.to_thread(get_run_record, run_id, user.user_id, token=user.token)
+    local = _LOCAL_RUNS.get(run_id)
     if run is None:
-        local = _LOCAL_RUNS.get(run_id)
         if local and local.get("user_id") == user.user_id:
             run = dict(local)
+    else:
+        run = dict(run)
+        if local and local.get("user_id") == user.user_id:
+            if local.get("logs") is not None and not run.get("logs"):
+                run["logs"] = list(local["logs"])
+            if local.get("stats") is not None and not run.get("stats"):
+                run["stats"] = dict(local["stats"])
+            if local.get("run_notes") is not None and not run.get("run_notes"):
+                run["run_notes"] = list(local["run_notes"])
     if run is None:
         raise HTTPException(status_code=404, detail="Run not found")
 
@@ -424,7 +622,7 @@ async def export_brief_markdown(
     run_id: str,
     user: AuthUser = Depends(get_current_user),
 ) -> Response:
-    run = get_run_record(run_id, user.user_id, token=user.token)
+    run = await asyncio.to_thread(get_run_record, run_id, user.user_id, token=user.token)
     if run is None:
         local = _LOCAL_RUNS.get(run_id)
         if local and local.get("user_id") == user.user_id:
@@ -455,19 +653,19 @@ async def export_brief_markdown(
 
 
 @app.get("/prefs")
-def read_prefs(user: AuthUser = Depends(get_current_user)) -> dict[str, Any]:
-    prefs = get_user_prefs(user.user_id, token=user.token)
+async def read_prefs(user: AuthUser = Depends(get_current_user)) -> dict[str, Any]:
+    prefs = await asyncio.to_thread(get_user_prefs, user.user_id, token=user.token)
     if user.user_id in _LOCAL_PREFS:
         return {**prefs, **_LOCAL_PREFS[user.user_id]}
     return prefs
 
 
 @app.put("/prefs")
-def update_prefs(
+async def update_prefs(
     body: PrefsUpdate,
     user: AuthUser = Depends(get_current_user),
 ) -> dict[str, Any]:
-    current = read_prefs(user)
+    current = await read_prefs(user)
     updated = {
         "user_id": user.user_id,
         "currency": (body.currency or current.get("currency") or "USD").strip().upper(),
@@ -479,5 +677,5 @@ def update_prefs(
         "seniority": (body.seniority or current.get("seniority") or "mid").strip().lower(),
     }
     _LOCAL_PREFS[user.user_id] = updated
-    saved = upsert_user_prefs(user.user_id, updated, token=user.token)
+    saved = await asyncio.to_thread(upsert_user_prefs, user.user_id, updated, token=user.token)
     return saved if saved else updated

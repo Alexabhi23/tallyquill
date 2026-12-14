@@ -21,18 +21,23 @@ def _is_configured(api_key: str | None) -> bool:
     if not api_key:
         return False
     cleaned = api_key.strip()
-    return bool(cleaned) and not cleaned.startswith("your-")
+    if not cleaned:
+        return False
+    lower = cleaned.lower()
+    return not (lower.startswith("your-") or "[your-" in lower)
 
 
 def _build_primary_llm() -> BaseChatModel | None:
     settings = get_settings()
     if not _is_configured(settings.GOOGLE_API_KEY):
         return None
-    return ChatGoogleGenerativeAI(
-        model=settings.GEMINI_MODEL,
-        google_api_key=settings.GOOGLE_API_KEY,
-        temperature=0.1,
-    )
+    kwargs: dict[str, Any] = {
+        "model": settings.GEMINI_MODEL,
+        "google_api_key": settings.GOOGLE_API_KEY,
+    }
+    if "3.5" not in str(settings.GEMINI_MODEL or ""):
+        kwargs["temperature"] = 0.1
+    return ChatGoogleGenerativeAI(**kwargs)
 
 
 def _build_fallback_llm() -> BaseChatModel | None:
@@ -103,8 +108,30 @@ def get_structured_llm(schema: Type[T]) -> FallbackRunnable:
         raise RuntimeError(
             "No LLM provider configured. Set GOOGLE_API_KEY or OPENAI_API_KEY in .env."
         )
-    primary_structured = primary.with_structured_output(schema) if primary is not None else None
-    fallback_structured = fallback.with_structured_output(schema) if fallback is not None else None
+    primary_structured = None
+    if primary is not None:
+        try:
+            primary_structured = primary.with_structured_output(schema)
+        except Exception as exc:
+            logger.warning(
+                "Primary with_structured_output(%s) failed (%s); skipping primary",
+                schema.__name__,
+                exc,
+            )
+    fallback_structured = None
+    if fallback is not None:
+        try:
+            fallback_structured = fallback.with_structured_output(schema)
+        except Exception as exc:
+            logger.warning(
+                "Fallback with_structured_output(%s) failed (%s); skipping fallback",
+                schema.__name__,
+                exc,
+            )
+    if primary_structured is None and fallback_structured is None:
+        raise RuntimeError(
+            f"Failed to configure structured output ({schema.__name__}) for all available LLM providers."
+        )
     return FallbackRunnable(
         primary_structured,
         fallback_structured,
@@ -121,6 +148,18 @@ def get_tool_llm(tools: Sequence[Any]) -> FallbackRunnable:
             "No LLM provider configured. Set GOOGLE_API_KEY or OPENAI_API_KEY in .env."
         )
     tool_list = list(tools)
-    primary_tools = primary.bind_tools(tool_list) if primary is not None else None
-    fallback_tools = fallback.bind_tools(tool_list) if fallback is not None else None
+    primary_tools = None
+    if primary is not None:
+        try:
+            primary_tools = primary.bind_tools(tool_list)
+        except Exception as exc:
+            logger.warning("Primary bind_tools failed (%s); skipping primary", exc)
+    fallback_tools = None
+    if fallback is not None:
+        try:
+            fallback_tools = fallback.bind_tools(tool_list)
+        except Exception as exc:
+            logger.warning("Fallback bind_tools failed (%s); skipping fallback", exc)
+    if primary_tools is None and fallback_tools is None:
+        raise RuntimeError("Failed to bind tools for all available LLM providers.")
     return FallbackRunnable(primary_tools, fallback_tools, label="tools")
